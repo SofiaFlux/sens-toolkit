@@ -14,11 +14,24 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import time
 from typing import Any
 
 import httpx
 
 DEFAULT_BASE_URL = "https://api.getsens.energy"
+
+# The API limits each key per calendar minute and counts every attempt (429s too), so a fast retry only burns the
+# next window. Wait for the next minute (or Retry-After when the API sends one), at most this many times.
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_MAX_WAIT_S = 65.0
+
+
+def _rate_limit_wait(resp: httpx.Response) -> float:
+    retry_after = resp.headers.get("Retry-After", "")
+    if retry_after.strip().isdigit():
+        return min(float(retry_after), RATE_LIMIT_MAX_WAIT_S)
+    return 60.5 - time.time() % 60  # next calendar-minute window + a margin for clock skew
 
 
 class SensApiError(Exception):
@@ -148,8 +161,21 @@ class SensClient:
     async def _request(self, method: str, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         client = self._ensure_client()
         clean_params = {k: v for k, v in (params or {}).items() if v is not None}
+        waited = 0.0
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            resp = await self._send(client, method, path, clean_params)
+            if resp.status_code != 429 or attempt == RATE_LIMIT_RETRIES:
+                break
+            wait = _rate_limit_wait(resp)
+            if waited + wait > RATE_LIMIT_MAX_WAIT_S:
+                break
+            await asyncio.sleep(wait)
+            waited += wait
+        return self._parse(resp, path, waited)
+
+    async def _send(self, client: httpx.AsyncClient, method: str, path: str, params: dict[str, Any]) -> httpx.Response:
         try:
-            resp = await client.request(method, path, params=clean_params, headers=self._headers())
+            return await client.request(method, path, params=params, headers=self._headers())
         except httpx.TimeoutException as e:
             raise SensApiError(
                 "UPSTREAM_TIMEOUT",
@@ -163,6 +189,7 @@ class SensClient:
                 remediation="Check network connectivity and the SENS_BASE_URL environment variable.",
             ) from e
 
+    def _parse(self, resp: httpx.Response, path: str, waited: float) -> dict[str, Any]:
         if resp.status_code in (401, 403):
             raise SensApiError(
                 "UNAUTHORIZED",
@@ -178,8 +205,11 @@ class SensClient:
         if resp.status_code == 429:
             raise SensApiError(
                 "RATE_LIMITED",
-                "The SENS API rate limit was exceeded.",
-                remediation="Wait a moment and retry with fewer/less frequent requests.",
+                f"The SENS API per-minute limit for this key is still exceeded after waiting {waited:.0f} s.",
+                remediation=(
+                    f"Retry this exact call in about {_rate_limit_wait(resp):.0f} s; do not tell the user the data is "
+                    "unavailable. Avoid parallel calls."
+                ),
             )
         if resp.status_code >= 500:
             raise SensApiError(
