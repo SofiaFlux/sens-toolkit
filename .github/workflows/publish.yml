@@ -30,6 +30,10 @@ jobs:
 
   publish-npm:
     runs-on: ubuntu-latest
+    # npm Trusted Publishing (OIDC): no long-lived token. NPM_API_TOKEN (27.08) expired ~25.11 (90-day cap on write tokens).
+    permissions:
+      id-token: write
+      contents: read
     defaults:
       run:
         working-directory: npm-wrapper
@@ -38,10 +42,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
+      - run: npm install -g npm@latest  # trusted publishing needs npm >= 11.5.1
       - run: npm test
       - run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_API_TOKEN }}
