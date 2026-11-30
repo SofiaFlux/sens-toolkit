@@ -83,8 +83,16 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
     for offer in offers:
         summary = offer.get("summary") or {}
         market_supply = _market_supply_summary(offer.get("supply"))
+        dist = offer.get("distribution") if isinstance(offer.get("distribution"), dict) else {}
+        tariff_supply = offer.get("supply") if isinstance(offer.get("supply"), dict) else {}
         trimmed_offer = {
             "tariff_code": offer.get("tariff_code"),
+            # Demo 30.11: without the full id a model cannot call get_tariff_components; keep it in summary.
+            "distribution_tariff_id": dist.get("tariff_id"),
+            "supply_tariff_id": tariff_supply.get("tariff_id") if tariff_supply.get("source") != "market" else None,
+            "variant": offer.get("variant"),
+            "effective_from": dist.get("effective_from"),
+            "effective_to": dist.get("effective_to"),
             "region": offer.get("region"),
             "zones": offer.get("zones"),
             "summary": _strip_audit_fields(summary),

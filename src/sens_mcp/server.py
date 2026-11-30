@@ -6,6 +6,7 @@ Implements the actionable self-correction error protocol from design spec
 LLM driving this server in a ReAct loop can self-repair its next call.
 """
 
+import re
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -233,13 +234,86 @@ async def get_prices(
         return _malformed_response_error(e)
 
 
+_TARIFF_CODE = re.compile(r"[A-Za-z]\d{0,3}[A-Za-z0-9]{0,5}")  # B21, G12as, C11o, R — never a full id (those carry '_')
+
+
+async def _tariff_ids_for(client: SensClient, dso: str, tariff: str, date: str | None) -> list[dict[str, Any]]:
+    """Distinct distribution tariffs the API itself serves for dso + tariff code (same resolution as get_prices)."""
+    payload = await client.get_prices(dso=dso, tariff=tariff, date=date, page=0, size=100)
+    seen: dict[str, dict[str, Any]] = {}
+    for offer in payload.get("offers") or []:
+        dist = offer.get("distribution") or {}
+        tid = dist.get("tariff_id")
+        if tid and tid not in seen:
+            seen[tid] = {
+                "tariff_id": tid,
+                "operator": dist.get("operator"),
+                "tariff_code": offer.get("tariff_code"),
+                "variant": offer.get("variant"),
+                "region": offer.get("region"),
+                "effective_from": dist.get("effective_from"),
+                "effective_to": dist.get("effective_to"),
+            }
+    return list(seen.values())
+
+
 @mcp.tool()
-async def get_tariff_components(tariff_id: str, since: str | None = None) -> dict[str, Any]:
-    """Inspect the detailed fixed/variable rate components of a tariff, as
-    approved by URE (the Polish energy regulator).
+async def get_tariff_components(
+    tariff_id: str | None = None,
+    dso: str | None = None,
+    tariff: str | None = None,
+    date: str | None = None,
+    since: str | None = None,
+) -> dict[str, Any]:
+    """Inspect the detailed fixed/variable rate components of one distribution
+    tariff, as approved by URE (the Polish energy regulator), with its decision
+    period (effective_from/effective_to).
+
+    Two ways to call it:
+    - by operator and tariff code (easiest): dso="TAURON Dystrybucja", tariff="B21"
+      (optional date="YYYY-MM-DD", default today). The tool finds the tariff the
+      API serves on that date and returns it with `resolved_tariff_id`.
+    - by full id: tariff_id="tauron-dystrybucja_b21_2026". A full id has the form
+      <operator-slug>_<code>_<year>; a bare code like "B21" is NOT an id. Full ids
+      also appear as `distribution_tariff_id` in get_prices offers.
     """
     client = get_client()
+    resolved_from = None
+    if tariff_id and dso is None and tariff is None and _TARIFF_CODE.fullmatch(tariff_id.strip()):
+        return SensApiError(
+            "NOT_FOUND",
+            f"'{tariff_id}' looks like a tariff code, not a tariff_id.",
+            remediation=(
+                f"Call get_tariff_components(dso='<operator, e.g. TAURON Dystrybucja>', tariff='{tariff_id}') "
+                "or take distribution_tariff_id from get_prices."
+            ),
+        ).to_dict()
     try:
+        if not tariff_id:
+            if not (dso and tariff):
+                return SensApiError(
+                    "BAD_REQUEST",
+                    "Pass either tariff_id, or dso + tariff (tariff code such as 'B21').",
+                    remediation="Example: get_tariff_components(dso='TAURON Dystrybucja', tariff='B21').",
+                ).to_dict()
+            candidates = await _tariff_ids_for(client, dso, tariff, date)
+            if not candidates:
+                return SensApiError(
+                    "NOT_FOUND",
+                    f"No tariff '{tariff}' served for operator '{dso}'" + (f" on {date}." if date else " today."),
+                    remediation="Check the operator with resolve_operator and the code with search_tariffs, or try another date.",
+                ).to_dict()
+            if len(candidates) > 1:
+                return {
+                    "status": "error",
+                    "error_code": "AMBIGUOUS_TARIFF",
+                    "message": f"'{tariff}' for '{dso}' matches {len(candidates)} tariffs (variants or areas); pick one tariff_id.",
+                    "suggestions": {"candidates": candidates},
+                    "example_valid_call": f"get_tariff_components(tariff_id='{candidates[0]['tariff_id']}')",
+                }
+            tariff_id = candidates[0]["tariff_id"]
+            resolved_from = {"dso": dso, "tariff": tariff, "date": date}
+
         payload = await client.get_tariff_components(tariff_id, since=since)
         rows = payload.get("data") or payload.get("items") or payload.get("content") or []
         if isinstance(rows, list) and not rows:
@@ -247,7 +321,10 @@ async def get_tariff_components(tariff_id: str, since: str | None = None) -> dic
                 return SensApiError(
                     "NOT_FOUND",
                     f"No public tariff exists with tariff_id '{tariff_id}'.",
-                    remediation="Check the tariff_id in get_tariffs/search results and retry.",
+                    remediation=(
+                        "Call get_tariff_components(dso='<operator>', tariff='<code, e.g. B21>') instead, "
+                        "or take distribution_tariff_id from get_prices."
+                    ),
                 ).to_dict()
     except SensApiError as e:
         return e.to_dict()
@@ -257,7 +334,8 @@ async def get_tariff_components(tariff_id: str, since: str | None = None) -> dic
         # components". Mirror the API (parity with the raw call) and add total; the model only validates the rows.
         TariffComponentsResponse.model_validate({"items": rows})
         out = {k: v for k, v in payload.items() if k not in ("items", "content", "data")}
-        return {"status": "ok", **out, "data": rows, "total": payload.get("total", len(rows))}
+        extra = {"resolved_tariff_id": tariff_id, "resolved_from": resolved_from} if resolved_from else {}
+        return {"status": "ok", **extra, **out, "data": rows, "total": payload.get("total", len(rows))}
     except Exception as e:  # noqa: BLE001 - MCP tool boundary: any parse/validation
         return _malformed_response_error(e)
 
