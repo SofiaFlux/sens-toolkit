@@ -7,9 +7,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:  # npm-only re-publish (e.g. after a registry auth failure); PyPI runs only on a tag push
 
 jobs:
   publish-pypi:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       id-token: write  # not used yet (no Trusted Publishing configured on PyPI), harmless to request
