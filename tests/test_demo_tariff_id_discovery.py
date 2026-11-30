@@ -115,3 +115,33 @@ async def test_two_decisions_in_one_response_give_no_source_rather_than_a_wrong_
     result = await server.get_tariff_components("tauron-dystrybucja_b21_2026")
     assert result["status"] == "ok"
     assert result["source"] is None
+
+
+@respx.mock
+async def test_components_carry_the_api_summary_on_both_paths():
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_b21_2026")))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    for result in (
+        await server.get_tariff_components(dso="Tauron", tariff="B21"),
+        await server.get_tariff_components("tauron-dystrybucja_b21_2026"),
+    ):
+        assert result["summary"]["power_total_pln_per_kw_month"] == 18.71
+        assert "NATIONAL_RATE_USED" in result["summary_note"]
+
+
+@respx.mock
+async def test_no_served_offer_gives_null_summary_not_a_guess():
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices())
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    result = await server.get_tariff_components("tauron-dystrybucja_b21_2026")
+    assert result["status"] == "ok"
+    assert result["summary"] is None and result["summary_note"] is None
+
+
+@respx.mock
+async def test_unparseable_id_gives_null_summary():
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(
+        return_value=httpx.Response(200, json={"data": [{"tariff_id": "legacy-id", "name": "x", "value": 1}]})
+    )
+    result = await server.get_tariff_components("legacy-id")
+    assert result["summary"] is None

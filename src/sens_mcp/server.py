@@ -283,20 +283,43 @@ async def _tariff_ids_for(
     return list(seen.values()), payload
 
 
-async def _source_for(
+async def _prices_for(
     client: SensClient, tariff_id: str, rows: list, prices: dict[str, Any] | None
 ) -> dict[str, Any] | None:
+    """The /prices response that serves tariff_id (reused from resolution, or fetched from the id's operator + code)."""
+    if prices is not None:
+        return prices
+    m = _ID_PARTS.fullmatch(tariff_id)
+    if not m:
+        return None
+    stamp = next((r.get("effective_from") for r in rows if isinstance(r, dict) and r.get("effective_from")), None)
+    # Today first (summary = what get_prices serves now); the tariff's own start date only when it is not served today.
+    dates = [None] + ([str(stamp)[:10]] if stamp else [])  # components carry a timestamp; /prices takes YYYY-MM-DD
     try:
-        if prices is None:
-            m = _ID_PARTS.fullmatch(tariff_id)
-            if not m:
-                return None
-            stamp = next((r.get("effective_from") for r in rows if isinstance(r, dict) and r.get("effective_from")), None)
-            date = str(stamp)[:10] if stamp else None  # components carry a timestamp; /prices takes YYYY-MM-DD
-            prices = await client.get_prices(dso=m["slug"].replace("-", " "), tariff=m["code"], date=date, page=0, size=100)
-        return _tariff_source(prices, tariff_id)
+        for date in dates:
+            payload = await client.get_prices(dso=m["slug"].replace("-", " "), tariff=m["code"], date=date, page=0, size=100)
+            if any((o.get("distribution") or {}).get("tariff_id") == tariff_id for o in payload.get("offers") or []):
+                return payload
+        return None
     except SensApiError:
-        return None  # the components themselves are still valid; the source is best-effort
+        return None  # the components themselves are still valid; source/summary are best-effort
+
+
+_SUMMARY_FIELDS = ("variable_total_pln_per_kwh", "power_total_pln_per_kw_month", "fixed_total_pln_per_month", "fixed_total_note")
+_SUMMARY_NOTE = (
+    "summary is computed by the SENS API (same as get_prices). National fees marked NATIONAL_RATE_USED "
+    "(quality, OZE, cogeneration) are already in variable_total at the national rate, not the OSD value shown "
+    "in data. Not in summary: the capacity fee (opłata mocowa, see get_regulated_fees) and components with "
+    "another excluded_reason (e.g. ended subscription fee)."
+)
+
+
+def _tariff_summary(payload: dict[str, Any] | None, tariff_id: str) -> dict[str, Any] | None:
+    """Copy the API's own summary for tariff_id — only when exactly one offer serves it (never computed here)."""
+    matching = [o for o in (payload or {}).get("offers") or [] if (o.get("distribution") or {}).get("tariff_id") == tariff_id]
+    if len(matching) != 1 or not isinstance(matching[0].get("summary"), dict):
+        return None
+    return {k: matching[0]["summary"].get(k) for k in _SUMMARY_FIELDS}
 
 
 @mcp.tool()
@@ -314,6 +337,10 @@ async def get_tariff_components(
     The response carries `source`: the URE decision (number, date) that approved
     the tariff plus the attribution notice to quote. `source` is null only when
     it cannot be tied to this one tariff unambiguously.
+
+    For a cost estimate use `summary` (totals computed by the SENS API): national
+    fees (quality, OZE, cogeneration) are already included at the national rate;
+    the capacity fee (opłata mocowa) is separate, in get_regulated_fees.
 
     Two ways to call it:
     - by operator and tariff code (easiest): dso="TAURON Dystrybucja", tariff="B21"
@@ -382,8 +409,20 @@ async def get_tariff_components(
         TariffComponentsResponse.model_validate({"items": rows})
         out = {k: v for k, v in payload.items() if k not in ("items", "content", "data")}
         extra = {"resolved_tariff_id": tariff_id, "resolved_from": resolved_from} if resolved_from else {}
-        source = await _source_for(client, tariff_id, rows, prices_payload)
-        return {"status": "ok", **extra, "source": source, **out, "data": rows, "total": payload.get("total", len(rows))}
+        prices = await _prices_for(client, tariff_id, rows, prices_payload)
+        source = _tariff_source(prices, tariff_id) if prices else None
+        summary = _tariff_summary(prices, tariff_id)
+        return {
+            "status": "ok",
+            **extra,
+            "source": source,
+            "summary": summary,
+            "summary_date": ((prices or {}).get("meta") or {}).get("date") if summary else None,
+            "summary_note": _SUMMARY_NOTE if summary else None,
+            **out,
+            "data": rows,
+            "total": payload.get("total", len(rows)),
+        }
     except Exception as e:  # noqa: BLE001 - MCP tool boundary: any parse/validation
         return _malformed_response_error(e)
 
