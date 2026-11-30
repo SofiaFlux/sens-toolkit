@@ -237,7 +237,33 @@ async def get_prices(
 _TARIFF_CODE = re.compile(r"[A-Za-z]\d{0,3}[A-Za-z0-9]{0,5}")  # B21, G12as, C11o, R — never a full id (those carry '_')
 
 
-async def _tariff_ids_for(client: SensClient, dso: str, tariff: str, date: str | None) -> list[dict[str, Any]]:
+_DECISION = re.compile(r"decyzj\w* Prezesa URE nr (?P<number>\S+?)(?:\s+z dnia (?P<date>\d{4}-\d{2}-\d{2}))?[\s)]")
+_ID_PARTS = re.compile(r"(?P<slug>[a-z0-9-]+)_(?P<code>[a-z0-9]+)(?:_v\d+)?_\d{4}")
+
+
+def _tariff_source(payload: dict[str, Any], tariff_id: str) -> dict[str, Any] | None:
+    """URE decision behind tariff_id, taken from the /prices attribution — only when it is unambiguous."""
+    if not any((o.get("distribution") or {}).get("tariff_id") == tariff_id for o in payload.get("offers") or []):
+        return None
+    attribution = (payload.get("meta") or {}).get("attribution") or []
+    decisions = [a for a in attribution if a.get("dataset") == "ure_tariffs"]
+    if len({a.get("notice") for a in decisions}) != 1:
+        return None  # ponytail: several decisions in one response can't be tied to one tariff; add per-offer attribution in the API if needed
+    notice = decisions[0].get("notice") or ""
+    m = _DECISION.search(notice)
+    return {
+        "publisher": "Prezes URE",
+        "decision_number": m.group("number") if m else None,
+        "decision_date": m.group("date") if m else None,
+        "retrieved_from": decisions[0].get("source"),
+        "retrieved_at": decisions[0].get("retrieved_at"),
+        "notice": notice,
+    }
+
+
+async def _tariff_ids_for(
+    client: SensClient, dso: str, tariff: str, date: str | None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Distinct distribution tariffs the API itself serves for dso + tariff code (same resolution as get_prices)."""
     payload = await client.get_prices(dso=dso, tariff=tariff, date=date, page=0, size=100)
     seen: dict[str, dict[str, Any]] = {}
@@ -254,7 +280,23 @@ async def _tariff_ids_for(client: SensClient, dso: str, tariff: str, date: str |
                 "effective_from": dist.get("effective_from"),
                 "effective_to": dist.get("effective_to"),
             }
-    return list(seen.values())
+    return list(seen.values()), payload
+
+
+async def _source_for(
+    client: SensClient, tariff_id: str, rows: list, prices: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    try:
+        if prices is None:
+            m = _ID_PARTS.fullmatch(tariff_id)
+            if not m:
+                return None
+            stamp = next((r.get("effective_from") for r in rows if isinstance(r, dict) and r.get("effective_from")), None)
+            date = str(stamp)[:10] if stamp else None  # components carry a timestamp; /prices takes YYYY-MM-DD
+            prices = await client.get_prices(dso=m["slug"].replace("-", " "), tariff=m["code"], date=date, page=0, size=100)
+        return _tariff_source(prices, tariff_id)
+    except SensApiError:
+        return None  # the components themselves are still valid; the source is best-effort
 
 
 @mcp.tool()
@@ -269,6 +311,10 @@ async def get_tariff_components(
     tariff, as approved by URE (the Polish energy regulator), with its decision
     period (effective_from/effective_to).
 
+    The response carries `source`: the URE decision (number, date) that approved
+    the tariff plus the attribution notice to quote. `source` is null only when
+    it cannot be tied to this one tariff unambiguously.
+
     Two ways to call it:
     - by operator and tariff code (easiest): dso="TAURON Dystrybucja", tariff="B21"
       (optional date="YYYY-MM-DD", default today). The tool finds the tariff the
@@ -279,6 +325,7 @@ async def get_tariff_components(
     """
     client = get_client()
     resolved_from = None
+    prices_payload: dict[str, Any] | None = None
     if tariff_id and dso is None and tariff is None and _TARIFF_CODE.fullmatch(tariff_id.strip()):
         return SensApiError(
             "NOT_FOUND",
@@ -296,7 +343,7 @@ async def get_tariff_components(
                     "Pass either tariff_id, or dso + tariff (tariff code such as 'B21').",
                     remediation="Example: get_tariff_components(dso='TAURON Dystrybucja', tariff='B21').",
                 ).to_dict()
-            candidates = await _tariff_ids_for(client, dso, tariff, date)
+            candidates, prices_payload = await _tariff_ids_for(client, dso, tariff, date)
             if not candidates:
                 return SensApiError(
                     "NOT_FOUND",
@@ -335,7 +382,8 @@ async def get_tariff_components(
         TariffComponentsResponse.model_validate({"items": rows})
         out = {k: v for k, v in payload.items() if k not in ("items", "content", "data")}
         extra = {"resolved_tariff_id": tariff_id, "resolved_from": resolved_from} if resolved_from else {}
-        return {"status": "ok", **extra, **out, "data": rows, "total": payload.get("total", len(rows))}
+        source = await _source_for(client, tariff_id, rows, prices_payload)
+        return {"status": "ok", **extra, "source": source, **out, "data": rows, "total": payload.get("total", len(rows))}
     except Exception as e:  # noqa: BLE001 - MCP tool boundary: any parse/validation
         return _malformed_response_error(e)
 

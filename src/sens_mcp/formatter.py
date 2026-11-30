@@ -75,6 +75,8 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
         # FX is a shared market fact (e.g. ENTSO-E EUR/MWh -> PLN/kWh via NBP),
         # not generic audit metadata. It stays omitted for ordinary tariff modes.
         "fx": _strip_audit_fields(meta.get("fx")) if is_market_mode and meta.get("fx") is not None else None,
+        # Demo 30.11: the URE decision number + attribution notice is the "source per component" promise; keep it in summary.
+        "attribution": meta.get("attribution") or None,
     }
     trimmed["meta"] = {k: v for k, v in trimmed_meta.items() if v is not None}
 

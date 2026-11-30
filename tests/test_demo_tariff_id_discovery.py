@@ -74,3 +74,44 @@ async def test_get_prices_summary_keeps_the_tariff_id():
     respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_b21_2026")))
     result = await server.get_prices(dso="TAURON Dystrybucja", tariff="B21")
     assert result["offers"][0]["distribution_tariff_id"] == "tauron-dystrybucja_b21_2026"
+
+
+NOTICE = (
+    "Informacja pozyskana ze strony internetowej bip.ure.gov.pl (decyzja Prezesa URE nr "
+    "DRE.WRE.4211.54.8.2025.ASa1 z dnia 2025-12-17 zatwierdzająca taryfę), wg stanu strony"
+)
+
+
+def _prices_with(attribution, *offers):
+    return httpx.Response(
+        200, json={"meta": {"mode": "party_sheet", "attribution": attribution}, "offers": list(offers), "warnings": []}
+    )
+
+
+_ROWS = {"data": [{"tariff_id": "tauron-dystrybucja_b21_2026", "name": "x", "value": 1, "effective_from": "2026-01-01T00:00:00.000Z"}]}
+
+
+@respx.mock
+async def test_components_carry_the_ure_decision_number():
+    respx.get(f"{BASE}/api/v1/prices").mock(
+        return_value=_prices_with([{"source": "bip.ure.gov.pl", "dataset": "ure_tariffs", "notice": NOTICE}], _offer("tauron-dystrybucja_b21_2026"))
+    )
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    by_code = await server.get_tariff_components(dso="Tauron", tariff="B21")
+    by_id = await server.get_tariff_components("tauron-dystrybucja_b21_2026")
+    for result in (by_code, by_id):
+        assert result["source"]["decision_number"] == "DRE.WRE.4211.54.8.2025.ASa1"
+        assert result["source"]["decision_date"] == "2025-12-17"
+
+
+@respx.mock
+async def test_two_decisions_in_one_response_give_no_source_rather_than_a_wrong_one():
+    two = [
+        {"dataset": "ure_tariffs", "notice": NOTICE},
+        {"dataset": "ure_tariffs", "notice": NOTICE.replace("54.8", "99.1")},
+    ]
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices_with(two, _offer("tauron-dystrybucja_b21_2026")))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    result = await server.get_tariff_components("tauron-dystrybucja_b21_2026")
+    assert result["status"] == "ok"
+    assert result["source"] is None
