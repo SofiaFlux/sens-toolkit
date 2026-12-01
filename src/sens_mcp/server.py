@@ -307,10 +307,10 @@ async def _prices_for(
 
 _SUMMARY_FIELDS = ("variable_total_pln_per_kwh", "power_total_pln_per_kw_month", "fixed_total_pln_per_month", "fixed_total_note")
 _SUMMARY_NOTE = (
-    "summary is computed by the SENS API (same as get_prices). National fees marked NATIONAL_RATE_USED "
-    "(quality, OZE, cogeneration) are already in variable_total at the national rate, not the OSD value shown "
-    "in data. Not in summary: the capacity fee (opłata mocowa, see get_regulated_fees) and components with "
-    "another excluded_reason (e.g. ended subscription fee)."
+    "summary is computed by the SENS API (same as get_prices). A component with excluded_reason has value=null: "
+    "its printed number is only source_value and is not billed. NATIONAL_RATE_USED fees (quality, OZE, "
+    "cogeneration) are in variable_total at national_value. Not in summary: the capacity fee (opłata mocowa, "
+    "see get_regulated_fees) and components with another excluded_reason (e.g. ended subscription fee)."
 )
 
 
