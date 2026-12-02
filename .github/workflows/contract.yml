@@ -2,7 +2,7 @@ name: Contract
 
 # T1 (Adam 16.11): the toolkit must stay in sync with the API. Unit tests on every push; the live suite (real MCP stdio server against
 # the production API) on every push and daily, so an API change that breaks the toolkit shows up within a day. The live job needs the
-# repository secret SENS_API_KEY; without it the job is skipped, not failed.
+# repository secret SENS_API_KEY; without it the job FAILS (2.12: an empty secret made it green while running nothing).
 on:
   push:
     branches: [main]
@@ -24,9 +24,7 @@ jobs:
     env:
       SENS_API_KEY: ${{ secrets.SENS_API_KEY }}
     steps:
+      - run: test -n "$SENS_API_KEY" || { echo "::error::SENS_API_KEY secret is missing or empty"; exit 1; }
       - uses: actions/checkout@v4
-        if: env.SENS_API_KEY != ''
       - uses: astral-sh/setup-uv@v6
-        if: env.SENS_API_KEY != ''
       - run: uv run --extra dev pytest -q -m live
-        if: env.SENS_API_KEY != ''
