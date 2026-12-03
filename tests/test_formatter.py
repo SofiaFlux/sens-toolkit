@@ -78,3 +78,9 @@ def test_format_tariffs_markdown_table():
     assert "G11" in md
     assert "TAURON" in md
     assert md.startswith("| Code |")
+
+
+def test_summary_keeps_customer_variant():
+    """M36 (3.12): PROSUMER / NON_PROSUMER offers of one tariff must stay distinguishable in summary."""
+    payload = {**SAMPLE_PAYLOAD, "offers": [{**SAMPLE_PAYLOAD["offers"][0], "customer_variant": "PROSUMER"}]}
+    assert format_price_response(payload, detail_level="summary")["offers"][0]["customer_variant"] == "PROSUMER"

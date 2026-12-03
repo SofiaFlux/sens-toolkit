@@ -246,6 +246,7 @@ class SensClient:
         since: str | None = None,
         page: int = 0,
         size: int = 100,
+        prosumer: bool | None = None,
     ) -> dict[str, Any]:
         await self.ensure_metadata()
         return await self._request(
@@ -260,6 +261,7 @@ class SensClient:
                 "annual_kwh": annual_kwh,
                 "region": region,
                 "since": since,
+                "prosumer": None if prosumer is None else str(prosumer).lower(),
                 "page": page,
                 "size": size,
             },

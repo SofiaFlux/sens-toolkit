@@ -93,6 +93,7 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
             "distribution_tariff_id": dist.get("tariff_id"),
             "supply_tariff_id": tariff_supply.get("tariff_id") if tariff_supply.get("source") != "market" else None,
             "variant": offer.get("variant"),
+            "customer_variant": offer.get("customer_variant"),
             "effective_from": dist.get("effective_from"),
             "effective_to": dist.get("effective_to"),
             "region": offer.get("region"),

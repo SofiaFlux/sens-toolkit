@@ -197,6 +197,7 @@ async def get_prices(
     annual_kwh: int | None = None,
     region: str | None = None,
     since: str | None = None,
+    prosumer: bool | None = None,
     detail_level: Literal["summary", "detailed"] = "summary",
     page: int = 0,
     size: int = 100,
@@ -206,6 +207,10 @@ async def get_prices(
     consumption. When `annual_kwh` is provided, the backend computes exact
     annual capacity fees and volume-weighted totals — never re-derive these
     client-side.
+
+    Some retailer tariffs are printed once per customer kind: offers then carry
+    `customer_variant` PROSUMER or NON_PROSUMER (null = same for everyone). Pass
+    `prosumer=true|false` to keep only that customer's offers.
 
     `detail_level="summary"` (default) strips verbose audit fields for token
     economy; use `detail_level="detailed"` for the full raw payload.
@@ -223,6 +228,7 @@ async def get_prices(
             since=since,
             page=page,
             size=size,
+            prosumer=prosumer,
         )
     except SensApiError as e:
         return e.to_dict()
