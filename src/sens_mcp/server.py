@@ -312,12 +312,31 @@ async def _prices_for(
 
 
 _SUMMARY_FIELDS = ("variable_total_pln_per_kwh", "power_total_pln_per_kw_month", "fixed_total_pln_per_month", "fixed_total_note")
-_SUMMARY_NOTE = (
-    "summary is computed by the SENS API (same as get_prices). A component with excluded_reason has value=null: "
-    "its printed number is only source_value and is not billed. NATIONAL_RATE_USED fees (quality, OZE, "
-    "cogeneration) are in variable_total at national_value. Not in summary: the capacity fee (opłata mocowa, "
-    "see get_regulated_fees) and components with another excluded_reason (e.g. ended subscription fee)."
-)
+# M30 (4.12): definitions live in the API glossary (/glossary.json: summary, excluded_reason); the MCP only picks the ones that apply to
+# this result and maps the capacity fee to its tool. Glossary unavailable -> no note (never a stale local copy).
+_glossary_cache: dict[str, Any] = {}
+
+
+async def _glossary(client: Any) -> dict[str, Any]:
+    if not _glossary_cache:
+        try:
+            resp = await client._ensure_client().get("/glossary.json", headers={"Accept": "application/json"})
+            resp.raise_for_status()
+            _glossary_cache.update(resp.json())
+        except Exception:  # noqa: BLE001 - the note is an aid; the data is complete without it
+            return {}
+    return _glossary_cache
+
+
+def _summary_note(glossary: dict[str, Any], rows: list[Any]) -> str | None:
+    summary, reasons = glossary.get("summary") or {}, glossary.get("excluded_reason") or {}
+    if not summary:
+        return None
+    codes = sorted({r.get("excluded_reason") for r in rows if isinstance(r, dict) and r.get("excluded_reason")})
+    parts = ["summary is computed by the SENS API (same as get_prices).", summary.get("variable_total_pln_per_kwh", ""),
+             summary.get("not_included", "").replace("see /api/v1/electricity/regulated-fees", "see get_regulated_fees")]
+    parts += [f"{c}: {(reasons.get(c) or {}).get('en', '')}" for c in codes if c in reasons]
+    return " ".join(p for p in parts if p)
 
 
 def _tariff_summary(payload: dict[str, Any] | None, tariff_id: str) -> dict[str, Any] | None:
@@ -424,7 +443,7 @@ async def get_tariff_components(
             "source": source,
             "summary": summary,
             "summary_date": ((prices or {}).get("meta") or {}).get("date") if summary else None,
-            "summary_note": _SUMMARY_NOTE if summary else None,
+            "summary_note": _summary_note(await _glossary(client), rows) if summary else None,
             **out,
             "data": rows,
             "total": payload.get("total", len(rows)),

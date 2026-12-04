@@ -117,16 +117,42 @@ async def test_two_decisions_in_one_response_give_no_source_rather_than_a_wrong_
     assert result["source"] is None
 
 
+_GLOSSARY = {"summary": {"variable_total_pln_per_kwh": "Sum of every per-kWh rate.", "not_included": "Not in summary: the capacity fee "
+                         "(see /api/v1/electricity/regulated-fees) and every component with an excluded_reason."},
+             "excluded_reason": {"NATIONAL_RATE_USED": {"en": "National rate replaces the tariff's copy."},
+                                 "NOT_ADDITIVE": {"en": "Cannot be summed."}}}
+_ROWS_NATIONAL = {"data": [dict(_ROWS["data"][0], excluded_reason="NATIONAL_RATE_USED")]}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_glossary():
+    server._glossary_cache.clear()
+    yield
+    server._glossary_cache.clear()
+
+
 @respx.mock
 async def test_components_carry_the_api_summary_on_both_paths():
     respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_b21_2026")))
-    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS_NATIONAL))
+    respx.get(f"{BASE}/glossary.json").mock(return_value=httpx.Response(200, json=_GLOSSARY))
     for result in (
         await server.get_tariff_components(dso="Tauron", tariff="B21"),
         await server.get_tariff_components("tauron-dystrybucja_b21_2026"),
     ):
         assert result["summary"]["power_total_pln_per_kw_month"] == 18.71
-        assert "NATIONAL_RATE_USED" in result["summary_note"]
+        note = result["summary_note"]
+        assert "NATIONAL_RATE_USED: National rate replaces" in note and "see get_regulated_fees" in note
+        assert "NOT_ADDITIVE" not in note  # only the codes this result carries
+
+
+@respx.mock
+async def test_glossary_unavailable_gives_no_note_rather_than_a_stale_copy():
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_b21_2026")))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS_NATIONAL))
+    respx.get(f"{BASE}/glossary.json").mock(return_value=httpx.Response(503))
+    result = await server.get_tariff_components("tauron-dystrybucja_b21_2026")
+    assert result["summary"]["power_total_pln_per_kw_month"] == 18.71 and result["summary_note"] is None
 
 
 @respx.mock
