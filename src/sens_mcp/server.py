@@ -6,10 +6,13 @@ Implements the actionable self-correction error protocol from design spec
 LLM driving this server in a ReAct loop can self-repair its next call.
 """
 
+import functools
+import json
 import re
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import CallToolResult, TextContent
 
 from . import discovery
 from .client import SensApiError, SensClient
@@ -17,6 +20,20 @@ from .formatter import format_price_response
 from .models import PriceResponse, TariffComponentsResponse
 
 mcp = FastMCP("sens-energy")
+
+
+def _tool(fn):
+    """Register fn as an MCP tool whose {"status": "error"} result is sent with isError=true (QA W3-001: errors came back as successes).
+    The body is the same structured JSON, so the model still reads error_code and remediation. fn itself is returned unchanged."""
+    @functools.wraps(fn)
+    async def wrapped(*args, **kwargs):
+        result = await fn(*args, **kwargs)
+        if isinstance(result, dict) and result.get("status") == "error":
+            return CallToolResult(isError=True, content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
+                                  structuredContent=result)
+        return result
+    mcp.tool()(wrapped)
+    return fn
 
 _client: SensClient | None = None
 
@@ -61,18 +78,15 @@ def _operator_resolution_error(
             "example_valid_call": example_valid_call or f"resolve_operator(query='{candidates[0]}')",
         }
 
-    known_osds = [op.osd for op in discovery.OPERATORS]
-    for osd in live_osds or []:
-        if osd not in known_osds:
-            known_osds.append(osd)
+    # QA W3-002: the live catalog (~170 names) used to be pasted into every miss; the five big OSDs + where to look for the rest
     return {
         "status": "error",
         "error_code": "UNRESOLVABLE_OPERATOR",
         "message": f"Could not resolve '{query}' to any known OSD or retailer.",
         "suggestions": {
-            "known_dsos": known_osds,
+            "major_dsos": [op.osd for op in discovery.OPERATORS],
         },
-        "remediation": "Check sens://market/cheat-sheet or the live tariff catalog for supported operators.",
+        "remediation": "Check the spelling. The API knows about 170 OSDs and retailers: pass the operator name straight to get_prices(dso=...), which resolves smaller operators too.",
     }
 
 
@@ -102,7 +116,7 @@ async def glossary() -> str:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@_tool
 async def resolve_operator(query: str, region: str | None = None) -> dict[str, Any]:
     """Resolve a natural-language city or company name to the exact DSO (distribution
     operator, sometimes called OSD in Polish-market sources) and default retailer
@@ -150,7 +164,7 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     return _operator_resolution_error(query, live_osds=live_osds)
 
 
-@mcp.tool()
+@_tool
 async def search_tariffs(
     customer_type: Literal["home", "small_business", "industry"],
     zone_preference: Literal["1-zone", "2-zone-night", "2-zone-peak", "2-zone-weekend", "3-zone"] | None = None,
@@ -187,7 +201,7 @@ async def search_tariffs(
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
+@_tool
 async def get_prices(
     dso: str,
     tariff: str,
@@ -347,7 +361,7 @@ def _tariff_summary(payload: dict[str, Any] | None, tariff_id: str) -> dict[str,
     return {k: matching[0]["summary"].get(k) for k in _SUMMARY_FIELDS}
 
 
-@mcp.tool()
+@_tool
 async def get_tariff_components(
     tariff_id: str | None = None,
     dso: str | None = None,
@@ -452,7 +466,7 @@ async def get_tariff_components(
         return _malformed_response_error(e)
 
 
-@mcp.tool()
+@_tool
 async def get_regulated_fees(
     fee_type: str | None = None,
     customer_scope: str | None = None,
@@ -481,7 +495,7 @@ async def get_regulated_fees(
     return {"status": "ok", **payload}
 
 
-@mcp.tool()
+@_tool
 async def get_regulatory_indicators(
     indicator: str | None = None,
     tariff_group: str | None = None,

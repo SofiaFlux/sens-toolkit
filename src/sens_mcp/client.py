@@ -197,10 +197,18 @@ class SensClient:
                 remediation="Please configure SENS_API_KEY environment variable in your Claude Desktop or Cursor MCP settings.",
             )
         if resp.status_code == 404:
+            # QA W3-004: pass the API's own reason (e.g. operator_not_found) instead of "resource not found: /api/v1/prices"
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {}
+            body = body if isinstance(body, dict) else {}
+            reasons = [w.get("message") for w in body.get("warnings") or [] if isinstance(w, dict) and w.get("message")]
+            reason = body.get("message") or body.get("detail") or "; ".join(reasons)
             raise SensApiError(
                 "NOT_FOUND",
-                f"The requested resource was not found: {path}",
-                remediation="Double check the identifier (e.g. tariff_id) and retry.",
+                reason or f"The requested resource was not found: {path}",
+                remediation="Check the operator name with resolve_operator and the tariff code, or the tariff_id, and retry.",
             )
         if resp.status_code == 429:
             raise SensApiError(

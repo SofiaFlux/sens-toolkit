@@ -105,7 +105,7 @@ async def test_resolve_operator_tool_unresolvable_error_shape():
     result = await server.resolve_operator(query="xqzwv frobnicate qqqjjj")
     assert result["status"] == "error"
     assert result["error_code"] == "UNRESOLVABLE_OPERATOR"
-    assert "known_dsos" in result["suggestions"]
+    assert "major_dsos" in result["suggestions"] and len(result["suggestions"]["major_dsos"]) == 5
 
 
 async def test_search_tariffs_tool_success():
@@ -119,7 +119,7 @@ async def test_search_tariffs_tool_bad_operator_error_shape():
     result = await server.search_tariffs(customer_type="home", operator="xqzwv frobnicate qqqjjj")
     assert result["status"] == "error"
     assert result["error_code"] == "UNRESOLVABLE_OPERATOR"
-    assert "known_dsos" in result["suggestions"]
+    assert "major_dsos" in result["suggestions"] and len(result["suggestions"]["major_dsos"]) == 5
 
 
 async def test_search_tariffs_tool_ambiguous_operator_error_shape():

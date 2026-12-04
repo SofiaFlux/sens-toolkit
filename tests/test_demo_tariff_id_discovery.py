@@ -171,3 +171,18 @@ async def test_unparseable_id_gives_null_summary():
     )
     result = await server.get_tariff_components("legacy-id")
     assert result["summary"] is None
+
+
+async def test_an_error_result_reaches_the_client_with_is_error_true():
+    """QA W3-001: a structured error must not look like a successful call to the MCP client."""
+    result = await server.mcp.call_tool("resolve_operator", {"query": "zzzz-no-such-operator-qq"})
+    assert result.isError is True and '"status": "error"' in result.content[0].text
+
+
+@respx.mock
+async def test_a_404_carries_the_api_reason_not_just_the_path():
+    """QA W3-004: an unknown operator said only 'resource not found: /api/v1/prices'."""
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=httpx.Response(404, json={"warnings": [
+        {"code": "operator_not_found", "message": "No operator matches 'Nieistniejacy'."}]}))
+    result = await server.get_prices(dso="Nieistniejacy", tariff="G11")
+    assert result["error_code"] == "NOT_FOUND" and result["message"] == "No operator matches 'Nieistniejacy'."

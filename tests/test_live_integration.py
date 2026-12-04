@@ -122,7 +122,7 @@ class TestDiscoveryToolsLive:
             result = await _call(session, "resolve_operator", query="xqzwv-frobnicate-qqqjjj")
             assert result["status"] == "error"
             assert result["error_code"] == "UNRESOLVABLE_OPERATOR"
-            assert result["suggestions"] is not None  # full known_dsos list, not None
+            assert result["suggestions"] is not None  # the five major OSDs, not the whole catalog
 
     async def test_search_tariffs_home_weekend(self):
         async with open_session() as session:
