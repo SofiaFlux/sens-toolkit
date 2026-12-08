@@ -60,9 +60,10 @@ async def open_session(api_key: str = SENS_API_KEY):
         yield session
 
 
-async def _call(session: ClientSession, tool: str, **kwargs):
+async def _call(session: ClientSession, tool: str, expect_error: bool = False, **kwargs):
     result = await session.call_tool(tool, arguments=kwargs)
-    assert not result.isError, f"{tool}({kwargs}) returned an MCP-level error: {result}"
+    # Structured errors carry isError=true since M24 (W3-001); success must not.
+    assert result.isError == expect_error, f"{tool}({kwargs}) isError={result.isError}, expected {expect_error}: {result}"
     # FastMCP tools return a single text content block containing JSON.
     return json.loads(result.content[0].text)
 
@@ -110,7 +111,7 @@ class TestDiscoveryToolsLive:
         equally valid substring of Energa-Operator too.
         """
         async with open_session() as session:
-            result = await _call(session, "resolve_operator", query="ene")
+            result = await _call(session, "resolve_operator", query="ene", expect_error=True)
             assert result["status"] == "error"
             assert result["error_code"] == "AMBIGUOUS_OPERATOR"
             candidates = result["suggestions"]["did_you_mean"]
@@ -119,7 +120,7 @@ class TestDiscoveryToolsLive:
 
     async def test_resolve_operator_unresolvable(self):
         async with open_session() as session:
-            result = await _call(session, "resolve_operator", query="xqzwv-frobnicate-qqqjjj")
+            result = await _call(session, "resolve_operator", query="xqzwv-frobnicate-qqqjjj", expect_error=True)
             assert result["status"] == "error"
             assert result["error_code"] == "UNRESOLVABLE_OPERATOR"
             assert result["suggestions"] is not None  # the five major OSDs, not the whole catalog
@@ -239,17 +240,12 @@ class TestErrorHandlingLive:
 
     async def test_invalid_api_key_maps_to_unauthorized(self):
         async with open_session(api_key="sens_definitely-not-a-real-key") as session:
-            result = await _call(session, "get_prices", dso="TAURON Dystrybucja S.A.", tariff="G11")
+            result = await _call(session, "get_prices", dso="TAURON Dystrybucja S.A.", tariff="G11", expect_error=True)
         assert result["status"] == "error"
         assert result["error_code"] == "UNAUTHORIZED"
         assert "remediation" in result
 
     async def test_unknown_tariff_id_maps_gracefully(self):
         async with open_session() as session:
-            result = await _call(session, "get_tariff_components", tariff_id="definitely-does-not-exist-12345")
-        # Either an empty result set or a structured NOT_FOUND — either is a
-        # valid graceful outcome; a raw traceback/protocol error is not.
-        if result.get("status") == "error":
-            assert result["error_code"] in {"NOT_FOUND", "MALFORMED_RESPONSE"}
-        else:
-            assert result.get("total", 0) == 0 or result.get("data") == []
+            result = await _call(session, "get_tariff_components", tariff_id="definitely-does-not-exist-12345", expect_error=True)
+        assert result["error_code"] == "NOT_FOUND"
