@@ -126,6 +126,11 @@ def _malformed_response_error(exc: Exception) -> dict[str, Any]:
     }
 
 
+def _with_match_kind(query: str, result: dict[str, Any]) -> dict[str, Any]:
+    """M53 (QA Nexa 13.12): say whether the name matched or was a typo-tolerant guess the agent should confirm."""
+    return {**result, "match": "exact" if discovery.is_exact_name(query, result["dso"]) else "approximate"}
+
+
 def _operator_resolution_error(
     query: str,
     example_valid_call: str | None = None,
@@ -199,7 +204,7 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     # live catalog identities have had a chance to match.
     result = discovery.resolve_operator(query, region=region, allow_fuzzy=False)
     if result is not None:
-        return result
+        return _with_match_kind(query, result)
 
     # A known curated operator with a conflicting region should retain the
     # dedicated REGION_MISMATCH result without needing a metadata request.
@@ -226,7 +231,7 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     live_osds = client.known_osd_names
     result = discovery.resolve_operator(query, region=region, live_osds=live_osds)
     if result is not None:
-        return result
+        return _with_match_kind(query, result)
 
     return _operator_resolution_error(query, live_osds=live_osds)
 
@@ -242,25 +247,36 @@ async def search_tariffs(
     operator. The embedded catalog is enriched with live SENS tariff codes
     when metadata is reachable; discovery still works offline from fallback data.
     """
+    client = get_client()
+    await client.ensure_metadata()
+    resolved = None
     if operator is not None:
-        resolved = discovery.resolve_operator(operator)
+        # M56: smaller OSDs resolve through the live catalog too, not only the embedded big five
+        resolved = discovery.resolve_operator(operator, live_osds=client.known_osd_names)
         if resolved is None:
             return _operator_resolution_error(
                 operator,
                 example_valid_call="search_tariffs(customer_type='home', operator='TAURON Dystrybucja S.A.')",
             )
 
-    client = get_client()
-    await client.ensure_metadata()
-    return {
+    op_codes = discovery.operator_codes(resolved["dso"], client.codes_by_osd) if resolved else None
+    result: dict[str, Any] = {
         "status": "ok",
         "tariffs": discovery.search_tariffs(
             customer_type,
             zone_preference,
             operator,
             live_codes=client.known_tariff_codes,
+            operator_codes=op_codes,
+            code_zones=client.zones_by_code,
         ),
     }
+    if resolved:
+        result["operator"] = resolved["dso"]
+        if op_codes is None:
+            result["note"] = ("Operator filter not applied: the live SENS catalog is unavailable or does not list this "
+                              "operator, so these are all known codes. Check a code with get_prices.")
+    return result
 
 
 # ---------------------------------------------------------------------------

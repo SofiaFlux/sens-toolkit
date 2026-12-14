@@ -145,11 +145,11 @@ def test_energa_default_retailer_matches_the_name_in_the_tariff_database():
     assert op.default_retailer == "ENERGA-OBRÓT S.A."
 
 
-def test_stoen_has_no_fabricated_default_retailer():
-    """'E.ON Polska S.A.' nie istnieje w bazie taryf sprzedawcow w ogole (sprawdzone tez
-    'innogy' i samo 'E.ON'). Kompas nie moze pokazywac drogi, ktorej nie ma."""
+def test_stoen_default_retailer_is_eon():
+    """3.09: E.ON nie bylo w bazie taryf sprzedawcow, wiec None. 14.12 (M57): SENS serwuje
+    e-on-polska-s-a_g11_2026 i para Stoen + E.ON dziala, wiec sprzedawca z urzedu wraca."""
     op = next(o for o in discovery.OPERATORS if o.osd == "Stoen Operator Sp. z o.o.")
-    assert op.default_retailer is None
+    assert op.default_retailer == "E.ON Polska S.A."
 
 
 def test_cheat_sheet_regions_match_operator_table():
@@ -173,3 +173,15 @@ def test_every_operator_osd_resolves_to_exactly_itself():
         assert result["dso"] == op.osd, (
             f"{op.osd!r} resolved to a different operator: {result['dso']!r}"
         )
+
+
+def test_exact_vs_approximate_name():
+    # M53: a typo-tolerant guess is flagged so the agent can confirm it
+    assert discovery.is_exact_name("Kraków", "TAURON Dystrybucja S.A.")
+    assert discovery.is_exact_name("tauron", "TAURON Dystrybucja S.A.")
+    assert not discovery.is_exact_name("Tauron Dystrybucaj", "TAURON Dystrybucja S.A.")
+
+
+def test_gibberish_gets_no_random_suggestions():
+    assert discovery.resolve_operator_candidates("xqzwv frobnicate qqqjjj") == []
+    assert set(discovery.resolve_operator_candidates("ene")) >= {"Enea Operator Sp. z o.o.", "Energa-Operator S.A."}

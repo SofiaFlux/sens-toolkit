@@ -12,6 +12,8 @@ Also centralizes structured-error mapping for real HTTP failures
 from __future__ import annotations
 
 import asyncio
+import re
+from collections import Counter
 import contextlib
 import os
 import time
@@ -34,6 +36,7 @@ def _rate_limit_wait(resp: httpx.Response) -> float:
     return 60.5 - time.time() % 60  # next calendar-minute window + a margin for clock skew
 
 
+CATALOG_MAX_PAGES = 20  # ponytail: 20k rows ceiling; the catalog had 6901 on 14.12
 PYPI_JSON_URL = "https://pypi.org/pypi/sens-mcp/json"
 
 class SensApiError(Exception):
@@ -68,6 +71,8 @@ class SensClient:
         self._metadata_task: asyncio.Task | None = None
         self._known_tariff_codes: list[str] | None = None
         self._known_osd_names: list[str] | None = None
+        self._codes_by_osd: dict[str, set[str]] = {}
+        self._zones_by_code: dict[str, int] = {}
         self._metadata_lock = asyncio.Lock()
         self._version_task: asyncio.Task | None = None
         self.latest_version: str | None = None
@@ -130,11 +135,18 @@ class SensClient:
 
     async def _refresh_metadata(self) -> None:
         try:
-            data = await self._request("GET", "/api/v1/tariffs", params={"size": 1000, "page": 0})
-            # The public SENS collection envelope is `data`; keep the older
-            # `items`/`content` aliases for compatibility with pre-release and
-            # mocked responses instead of silently treating live metadata as empty.
-            items = data.get("data") or data.get("items") or data.get("content") or []
+            # M56 (14.12): the catalog holds ~6900 rows sorted by update time; page 0 alone missed most operators
+            items: list = []
+            for page in range(CATALOG_MAX_PAGES):
+                data = await self._request("GET", "/api/v1/tariffs", params={"size": 1000, "page": page})
+                # The public SENS collection envelope is `data`; keep the older
+                # `items`/`content` aliases for compatibility with pre-release and
+                # mocked responses instead of silently treating live metadata as empty.
+                rows = data.get("data") or data.get("items") or data.get("content") or []
+                items.extend(rows)
+                total = data.get("total")
+                if len(rows) < 1000 or not isinstance(total, int) or len(items) >= total:
+                    break
             codes = sorted({row.get("tariff_code") for row in items if isinstance(row, dict) and row.get("tariff_code")})
             osd_names = sorted(
                 {
@@ -147,6 +159,19 @@ class SensClient:
                 },
                 key=str.casefold,
             )
+            # per OSD only the codes of its newest tariff year: older years carry retired codes (Stoen C12eko)
+            by_osd_year: dict[str, dict[int, set[str]]] = {}
+            zone_votes: dict[str, Counter] = {}
+            for row in items:
+                if not isinstance(row, dict) or not row.get("tariff_code"):
+                    continue
+                year = re.search(r"_(\d{4})$", str(row.get("tariff_id") or ""))
+                if year and str(row.get("operator_type", "")).upper() == "OSD" and isinstance(row.get("operator_name"), str):
+                    by_osd_year.setdefault(row["operator_name"].strip(), {}).setdefault(int(year.group(1)), set()).add(row["tariff_code"])
+                if isinstance(row.get("zone_count"), int):
+                    zone_votes.setdefault(row["tariff_code"], Counter())[row["zone_count"]] += 1
+            self._codes_by_osd = {osd: years[max(years)] for osd, years in by_osd_year.items()}
+            self._zones_by_code = {code: votes.most_common(1)[0][0] for code, votes in zone_votes.items()}
             self._known_tariff_codes = codes
             self._known_osd_names = osd_names
         except Exception:  # noqa: BLE001, S110 - deliberately broad and silent, see comment below
@@ -169,6 +194,14 @@ class SensClient:
     @property
     def known_tariff_codes(self) -> list[str]:
         return self._known_tariff_codes or []
+
+    @property
+    def codes_by_osd(self) -> dict[str, set[str]]:
+        return self._codes_by_osd
+
+    @property
+    def zones_by_code(self) -> dict[str, int]:
+        return self._zones_by_code
 
     @property
     def known_osd_names(self) -> list[str]:

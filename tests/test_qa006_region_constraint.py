@@ -28,4 +28,4 @@ async def test_mcp_reports_actionable_region_mismatch():
     assert result["status"] == "error"
     assert result["error_code"] == "REGION_MISMATCH"
     assert "Pomorskie" in result["message"]
-    assert "Warszawa (city)" in result["message"]
+    assert "Warszawa (miasto)" in result["message"]

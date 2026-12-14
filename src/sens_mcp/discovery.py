@@ -60,14 +60,14 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         osd="Energa-Operator S.A.",
         default_retailer="ENERGA-OBRÓT S.A.",
-        region="Pomorskie / Warmińsko-Mazurskie / part of Kujawsko-Pomorskie",
+        region="Pomorskie / Warmińsko-Mazurskie / Kujawsko-Pomorskie (część)",
         aliases=("energa", "energa-operator", "energa operator", "energa obrot", "energa obrót", "gdansk", "gdańsk",
                  "toruń", "torun", "olsztyn"),
     ),
     Operator(
         osd="Stoen Operator Sp. z o.o.",
-        default_retailer=None,
-        region="Warszawa (city)",
+        default_retailer="E.ON Polska S.A.",  # M57: sprzedawca z urzędu in Warsaw; SENS serves its tariffs
+        region="Warszawa (miasto)",
         aliases=("stoen", "stoen operator", "warszawa", "warsaw"),
     ),
 )
@@ -119,8 +119,8 @@ exact values the API expects.
 | PGE Dystrybucja S.A. | PGE Obrót S.A. | Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Podkarpackie / Świętokrzyskie |
 | TAURON Dystrybucja S.A. | TAURON Sprzedaż Sp. z o.o. | Małopolskie / Śląskie / Opolskie / Dolnośląskie / Świętokrzyskie |
 | Enea Operator Sp. z o.o. | Enea S.A. | Wielkopolskie / Zachodniopomorskie / Lubuskie / Kujawsko-Pomorskie |
-| Energa-Operator S.A. | ENERGA-OBRÓT S.A. | Pomorskie / Warmińsko-Mazurskie / part of Kujawsko-Pomorskie |
-| Stoen Operator Sp. z o.o. | *(none available)* | Warszawa (city) |
+| Energa-Operator S.A. | ENERGA-OBRÓT S.A. | Pomorskie / Warmińsko-Mazurskie / Kujawsko-Pomorskie (część) |
+| Stoen Operator Sp. z o.o. | E.ON Polska S.A. | Warszawa (miasto) |
 
 The table above is the embedded offline fallback. When the live SENS catalog is
 reachable, `resolve_operator` also discovers additional OSD names from it.
@@ -164,7 +164,7 @@ def _normalize(s: str) -> str:
     return s.strip().casefold()
 
 
-_REGION_NOISE = {"part", "of", "area", "city"}
+_REGION_NOISE = {"part", "of", "area", "city", "czesc", "miasto"}
 
 
 def _normalize_region_fragment(value: str) -> str:
@@ -353,6 +353,16 @@ def resolve_operator(
     return None
 
 
+def is_exact_name(query: str, dso: str) -> bool:
+    """The query names this OSD (its name, an alias, its retailer or a part of the name) rather than a typo of it."""
+    q = _normalize(query)
+    names = [dso]
+    for op in OPERATORS:
+        if op.osd == dso:
+            names += [*op.aliases, *([op.default_retailer] if op.default_retailer else [])]
+    return any(q == _normalize(n) or q in _normalize(n) for n in names)
+
+
 def resolve_operator_candidates(
     query: str,
     n: int = 3,
@@ -362,7 +372,8 @@ def resolve_operator_candidates(
     if not query or not query.strip():
         return []
     q = _normalize(query)
-    matches = difflib.get_close_matches(q, _ALIAS_INDEX.keys(), n=n, cutoff=0.4)
+    # M53: 0.4 suggested Stoen for "Wrocław" and random OSDs for gibberish; 0.6 still pairs "ene" with Enea/Energa
+    matches = difflib.get_close_matches(q, _ALIAS_INDEX.keys(), n=n, cutoff=0.6)
     seen: list[str] = []
     for m in matches:
         osd = _ALIAS_INDEX[m].osd
@@ -378,7 +389,7 @@ def resolve_operator_candidates(
     ]
     fuzzy_live = [
         live_norm[value]
-        for value in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.4)
+        for value in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.6)
     ]
     for osd in [*direct_live, *fuzzy_live]:
         if osd not in seen:
@@ -418,8 +429,13 @@ def search_tariffs(
     zone_preference: ZonePreference | None = None,
     operator: str | None = None,
     live_codes: list[str] | None = None,
+    operator_codes: set[str] | None = None,
+    code_zones: dict[str, int] | None = None,
 ) -> list[dict]:
     """Filter the embedded catalog and optionally enrich it with live codes.
+
+    `operator_codes` (M56): the codes the live catalog holds for the requested
+    operator; when given, only those codes are returned.
 
     The embedded entries carry curated descriptions and zone metadata. Live-only
     codes are added only when no `zone_preference` is requested, because a bare
@@ -428,6 +444,10 @@ def search_tariffs(
     results = [g for g in TARIFF_GROUPS if customer_type in g.customer_types]
     if zone_preference is not None:
         results = [g for g in results if g.zone_preference == zone_preference]
+    if operator_codes is not None:
+        allowed = {c.casefold() for c in operator_codes}
+        results = [g for g in results if g.code.casefold() in allowed]
+        live_codes = [c for c in (live_codes or []) if c.casefold() in allowed]
 
     response = [
         {
@@ -447,14 +467,34 @@ def search_tariffs(
             response.append(
                 {
                     "code": code,
-                    "name": "Live SENS catalog tariff",
-                    "description": "Discovered from the live SENS tariff catalog; inspect /api/v1/tariffs for authoritative details.",
-                    "zones": None,
+                    "name": f"Taryfa {code}",
+                    "description": "Kod z katalogu taryf SENS (bez opisu w ściądze); stawki i strefy: get_prices / get_tariff_components.",
+                    "zones": (code_zones or {}).get(code),
                 }
             )
             existing.add(code.casefold())
 
     return response
+
+
+def _brand_key(name: str) -> str:
+    folded = unicodedata.normalize("NFKD", name.casefold()).replace("ł", "l")
+    tokens = re.findall(r"[a-z]+", "".join(ch for ch in folded if not unicodedata.combining(ch)))
+    return " ".join(tokens[:2])
+
+
+def operator_codes(dso: str, codes_by_osd: dict[str, set[str]]) -> set[str] | None:
+    """M56: tariff codes the live catalog holds for one OSD; None when the catalog does not know it.
+
+    Exact name first; the big five also match by their first two words, because the catalog spells them as legal
+    names ("Stoen Operator Spółka z ograniczoną odpowiedzialnością" vs "Stoen Operator Sp. z o.o.")."""
+    exact = [codes for name, codes in codes_by_osd.items() if _normalize(name) == _normalize(dso)]
+    if not exact and any(_normalize(op.osd) == _normalize(dso) for op in OPERATORS):
+        key = _brand_key(dso)
+        exact = [codes for name, codes in codes_by_osd.items() if _brand_key(name) == key]
+    if not exact:
+        return None
+    return set().union(*exact)
 
 
 def known_tariff_codes() -> list[str]:
