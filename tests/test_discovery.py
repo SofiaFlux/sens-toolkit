@@ -14,6 +14,38 @@ def test_resolve_operator_city_alias():
     assert result["dso"] == "TAURON Dystrybucja S.A."
 
 
+import pytest
+
+
+@pytest.mark.parametrize("city,dso", [
+    ("Warszawa", "Stoen Operator Sp. z o.o."),
+    ("Kraków", "TAURON Dystrybucja S.A."), ("Katowice", "TAURON Dystrybucja S.A."),
+    ("Wrocław", "TAURON Dystrybucja S.A."), ("Wroclaw", "TAURON Dystrybucja S.A."), ("Opole", "TAURON Dystrybucja S.A."),
+    ("Łódź", "PGE Dystrybucja S.A."), ("Lodz", "PGE Dystrybucja S.A."), ("Lublin", "PGE Dystrybucja S.A."),
+    ("Białystok", "PGE Dystrybucja S.A."), ("Rzeszów", "PGE Dystrybucja S.A."), ("Kielce", "PGE Dystrybucja S.A."),
+    ("Poznań", "Enea Operator Sp. z o.o."), ("Szczecin", "Enea Operator Sp. z o.o."), ("Bydgoszcz", "Enea Operator Sp. z o.o."),
+    ("Zielona Góra", "Enea Operator Sp. z o.o."), ("Gorzów Wielkopolski", "Enea Operator Sp. z o.o."),
+    ("Gdańsk", "Energa-Operator S.A."), ("Toruń", "Energa-Operator S.A."), ("Olsztyn", "Energa-Operator S.A."),
+])
+def test_resolve_operator_voivodeship_capitals(city, dso):
+    # M53 (QA Nexa 14.12): Wrocław suggested Stoen, Łódź/Lublin were unresolvable
+    result = discovery.resolve_operator(city)
+    assert result is not None and result["dso"] == dso
+
+
+def test_resolve_operator_city_region_consistent():
+    assert discovery.resolve_operator("Kielce", region="Świętokrzyskie")["dso"] == "PGE Dystrybucja S.A."
+    assert discovery.resolve_operator("Rzeszów", region="Podkarpackie")["dso"] == "PGE Dystrybucja S.A."
+
+
+def test_live_typo_match_keeps_embedded_metadata():
+    # "Tauron Dystrybucaj" resolved through the live catalog lost retailer/region/groups (QA Nexa 13.12)
+    result = discovery.resolve_operator("Tauron Dystrybucaj S.A.", live_osds=["TAURON Dystrybucja S.A.", "PGE Dystrybucja S.A."])
+    assert result["dso"] == "TAURON Dystrybucja S.A."
+    assert result["default_retailer"] == "TAURON Sprzedaż Sp. z o.o."
+    assert result["supported_tariff_groups"]
+
+
 def test_resolve_operator_typo_tolerance():
     # "tauorn" is a transposition typo of "tauron"
     result = discovery.resolve_operator("tauorn")

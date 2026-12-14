@@ -38,26 +38,31 @@ OPERATORS: tuple[Operator, ...] = (
     Operator(
         osd="PGE Dystrybucja S.A.",
         default_retailer="PGE Obrót S.A.",
-        region="Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Rzeszów area",
-        aliases=("pge", "pge dystrybucja", "pge dystrybucja s.a.", "pge obrot", "pge obrót"),
+        region="Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Podkarpackie / Świętokrzyskie",
+        aliases=("pge", "pge dystrybucja", "pge dystrybucja s.a.", "pge obrot", "pge obrót",
+                 # voivodeship capitals served by this OSD (M53, 14.12: Łódź/Lublin were unresolvable)
+                 "łódź", "lodz", "lublin", "białystok", "bialystok", "rzeszów", "rzeszow", "kielce"),
     ),
     Operator(
         osd="TAURON Dystrybucja S.A.",
         default_retailer="TAURON Sprzedaż Sp. z o.o.",
         region="Małopolskie / Śląskie / Opolskie / Dolnośląskie / Świętokrzyskie",
-        aliases=("tauron", "tauron dystrybucja", "tauron sprzedaz", "tauron sprzedaż", "kraków", "krakow", "katowice"),
+        aliases=("tauron", "tauron dystrybucja", "tauron sprzedaz", "tauron sprzedaż", "kraków", "krakow", "katowice",
+                 "wrocław", "wroclaw", "opole"),
     ),
     Operator(
         osd="Enea Operator Sp. z o.o.",
         default_retailer="Enea S.A.",
         region="Wielkopolskie / Zachodniopomorskie / Lubuskie / Kujawsko-Pomorskie",
-        aliases=("enea", "enea operator", "poznan", "poznań", "szczecin"),
+        aliases=("enea", "enea operator", "poznan", "poznań", "szczecin", "bydgoszcz", "zielona góra", "zielona gora",
+                 "gorzów wielkopolski", "gorzow wielkopolski", "gorzów", "gorzow"),
     ),
     Operator(
         osd="Energa-Operator S.A.",
         default_retailer="ENERGA-OBRÓT S.A.",
         region="Pomorskie / Warmińsko-Mazurskie / part of Kujawsko-Pomorskie",
-        aliases=("energa", "energa-operator", "energa operator", "energa obrot", "energa obrót", "gdansk", "gdańsk"),
+        aliases=("energa", "energa-operator", "energa operator", "energa obrot", "energa obrót", "gdansk", "gdańsk",
+                 "toruń", "torun", "olsztyn"),
     ),
     Operator(
         osd="Stoen Operator Sp. z o.o.",
@@ -111,7 +116,7 @@ exact values the API expects.
 
 | OSD | Default retailer | Region |
 |---|---|---|
-| PGE Dystrybucja S.A. | PGE Obrót S.A. | Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Rzeszów area |
+| PGE Dystrybucja S.A. | PGE Obrót S.A. | Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Podkarpackie / Świętokrzyskie |
 | TAURON Dystrybucja S.A. | TAURON Sprzedaż Sp. z o.o. | Małopolskie / Śląskie / Opolskie / Dolnośląskie / Świętokrzyskie |
 | Enea Operator Sp. z o.o. | Enea S.A. | Wielkopolskie / Zachodniopomorskie / Lubuskie / Kujawsko-Pomorskie |
 | Energa-Operator S.A. | ENERGA-OBRÓT S.A. | Pomorskie / Warmińsko-Mazurskie / part of Kujawsko-Pomorskie |
@@ -218,6 +223,10 @@ def _clean_live_osds(live_osds: list[str] | None) -> list[str]:
 
 def _live_osd_to_dict(osd: str) -> dict:
     """Return the common resolver shape without inventing unavailable metadata."""
+    # M53: a live name that IS one of the embedded operators (typo -> live fuzzy match) keeps its known metadata
+    embedded = _ALIAS_INDEX.get(_normalize(osd))
+    if embedded is not None and _normalize(embedded.osd) == _normalize(osd):
+        return _operator_to_dict(embedded)
     return {
         "dso": osd,
         "default_retailer": None,
