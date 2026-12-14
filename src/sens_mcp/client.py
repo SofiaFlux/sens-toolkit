@@ -194,7 +194,7 @@ class SensClient:
             raise SensApiError(
                 "UNAUTHORIZED",
                 "Missing or invalid SENS API key.",
-                remediation="Please configure SENS_API_KEY environment variable in your Claude Desktop or Cursor MCP settings.",
+                remediation="Set the SENS_API_KEY environment variable for this MCP server (the env block of the server entry in your MCP client's configuration) and restart the client.",
             )
         if resp.status_code == 404:
             # QA W3-004: pass the API's own reason (e.g. operator_not_found) instead of "resource not found: /api/v1/prices"
@@ -226,9 +226,20 @@ class SensClient:
                 remediation="This is likely transient; retry shortly.",
             )
         if resp.status_code >= 400:
+            # M54: pass the API's own reason, not its JSON body re-encoded inside message
+            try:
+                body = resp.json()
+            except ValueError:
+                body = None
+            reason = None
+            if isinstance(body, dict):
+                reason = body.get("message") or body.get("detail") or body.get("error")
+                details = [w.get("message") for w in body.get("warnings") or body.get("errors") or [] if isinstance(w, dict) and w.get("message")]
+                if details:
+                    reason = "; ".join([reason, *details] if reason else details)
             raise SensApiError(
                 "BAD_REQUEST",
-                f"The SENS API rejected the request (HTTP {resp.status_code}): {resp.text[:500]}",
+                f"The SENS API rejected the request (HTTP {resp.status_code}): {reason or resp.text[:500]}",
                 remediation="Check the parameter values (dso, tariff, retailer, etc.) against sens://market/cheat-sheet.",
             )
 

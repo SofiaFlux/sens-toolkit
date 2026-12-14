@@ -6,20 +6,63 @@ Implements the actionable self-correction error protocol from design spec
 LLM driving this server in a ReAct loop can self-repair its next call.
 """
 
+import difflib
 import functools
 import json
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
+from pydantic import Field, ValidationError
 
 from . import discovery
 from .client import SensApiError, SensClient
 from .formatter import format_price_response
 from .models import PriceResponse, TariffComponentsResponse
 
-mcp = FastMCP("sens-energy")
+def _error_result(error: dict[str, Any]) -> CallToolResult:
+    return CallToolResult(isError=True, content=[TextContent(type="text", text=json.dumps(error, ensure_ascii=False))],
+                          structuredContent=error)
+
+
+def _invalid_argument(tool: str, exc: ValidationError) -> dict[str, Any]:
+    """M54 (QA Nexa 13.12): schema errors were raw pydantic text with an errors.pydantic.dev link, no error_code."""
+    fields = []
+    for err in exc.errors(include_url=False):
+        field = ".".join(str(p) for p in err.get("loc", ()) if p != "arguments") or None
+        item: dict[str, Any] = {"field": field, "problem": err.get("msg"), "received": err.get("input")}
+        expected = (err.get("ctx") or {}).get("expected")
+        if expected:
+            item["allowed"] = expected
+        fields.append(item)
+    names = ", ".join(f["field"] or "?" for f in fields)
+    return {
+        "status": "error",
+        "error_code": "INVALID_ARGUMENT",
+        "message": f"Invalid argument(s) for {tool}: {names}.",
+        "fields": fields,
+        "remediation": "Fix the listed fields (see 'allowed' where given) and call the tool again.",
+    }
+
+
+class _SensMCP(FastMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]):
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as e:
+            if isinstance(e.__cause__, ValidationError):
+                return _error_result(_invalid_argument(name, e.__cause__))
+            if self._tool_manager.get_tool(name) is None:
+                return _error_result({
+                    "status": "error", "error_code": "UNKNOWN_TOOL", "message": f"Unknown tool: {name}",
+                    "suggestions": {"available_tools": [t.name for t in self._tool_manager.list_tools()]},
+                })
+            raise
+
+
+mcp = _SensMCP("sens-energy")
 
 
 def _tool(fn):
@@ -29,8 +72,7 @@ def _tool(fn):
     async def wrapped(*args, **kwargs):
         result = await fn(*args, **kwargs)
         if isinstance(result, dict) and result.get("status") == "error":
-            return CallToolResult(isError=True, content=[TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
-                                  structuredContent=result)
+            return _error_result(result)
         return result
     mcp.tool()(wrapped)
     return fn
@@ -213,8 +255,8 @@ async def get_prices(
     since: str | None = None,
     prosumer: bool | None = None,
     detail_level: Literal["summary", "detailed"] = "summary",
-    page: int = 0,
-    size: int = 100,
+    page: Annotated[int, Field(ge=0)] = 0,
+    size: Annotated[int, Field(ge=1, le=1000)] = 100,
 ) -> dict[str, Any]:
     """Fetch composite electricity prices and rate breakdown for a given DSO +
     tariff, optionally scoped to a retailer, date, market, region, and annual
@@ -249,9 +291,23 @@ async def get_prices(
 
     try:
         parsed = PriceResponse.model_validate(payload)
-        return {"status": "ok", **format_price_response(parsed.model_dump(), detail_level=detail_level)}
+        result = {"status": "ok", **format_price_response(parsed.model_dump(), detail_level=detail_level)}
     except Exception as e:  # noqa: BLE001 - MCP tool boundary: any parse/validation
         return _malformed_response_error(e)
+    if not result.get("offers"):
+        hint = _tariff_code_hint(tariff, client.known_tariff_codes)
+        if hint:
+            result["suggestions"] = hint
+    return result
+
+
+def _tariff_code_hint(tariff: str, live_codes: list[str]) -> dict[str, Any] | None:
+    """M54: an unknown code ("G12x") came back as ok + no_effective_tariff with nothing to self-correct from."""
+    known = {c.casefold(): c for c in [*live_codes, *(g.code for g in discovery.TARIFF_GROUPS)]}
+    if not tariff or tariff.strip().casefold() in known:
+        return None
+    close = difflib.get_close_matches(tariff.strip().casefold(), known.keys(), n=5, cutoff=0.6)
+    return {"unknown_tariff_code": tariff, "did_you_mean": [known[c] for c in close]}
 
 
 _TARIFF_CODE = re.compile(r"[A-Za-z]\d{0,3}[A-Za-z0-9]{0,5}")  # B21, G12as, C11o, R — never a full id (those carry '_')
