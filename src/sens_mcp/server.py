@@ -17,7 +17,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field, ValidationError
 
-from . import discovery
+from . import __version__, discovery
 from .client import SensApiError, SensClient
 from .formatter import format_price_response
 from .models import PriceResponse, TariffComponentsResponse
@@ -71,6 +71,7 @@ def _tool(fn):
     @functools.wraps(fn)
     async def wrapped(*args, **kwargs):
         result = await fn(*args, **kwargs)
+        _attach_update_notice(result)
         if isinstance(result, dict) and result.get("status") == "error":
             return _error_result(result)
         return result
@@ -78,6 +79,30 @@ def _tool(fn):
     return fn
 
 _client: SensClient | None = None
+_update_notice_sent = False
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v.split("+")[0])[:3])
+
+
+def _attach_update_notice(result: Any) -> None:
+    """M59: once per process, tell the agent a newer sens-mcp exists; only the user can upgrade (restart the MCP client)."""
+    global _update_notice_sent
+    latest = _client.latest_version if _client is not None else None
+    if _update_notice_sent or not latest or not isinstance(result, dict) or "+" in __version__:
+        return
+    if _version_tuple(latest) <= _version_tuple(__version__):
+        return
+    _update_notice_sent = True
+    result["update_notice"] = {
+        "installed": __version__,
+        "latest": latest,
+        "message": (f"sens-mcp {latest} is available (running {__version__}). Tell the user once: restart the MCP client; "
+                    "installs via npx @getsens/mcp-server pick it up on restart, uvx/pip installs need "
+                    "`uvx sens-mcp@latest` or `pip install -U sens-mcp`."),
+        "changelog_url": "https://pypi.org/project/sens-mcp/#history",
+    }
 
 
 def get_client() -> SensClient:

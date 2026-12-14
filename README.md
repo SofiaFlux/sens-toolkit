@@ -46,6 +46,7 @@ python -m sens_mcp
 |---|---|---|---|
 | `SENS_API_KEY` | Yes | — | Your SENS API key. Sent as the `X-API-KEY` header. |
 | `SENS_BASE_URL` | No | `https://api.getsens.energy` | Override for staging/self-hosted deployments. |
+| `SENS_MCP_NO_UPDATE_CHECK` | No | unset | Any value turns off the once-per-start check of PyPI for a newer sens-mcp (reported to the agent as `update_notice`). |
 
 ## Using it with an AI agent
 

@@ -34,6 +34,8 @@ def _rate_limit_wait(resp: httpx.Response) -> float:
     return 60.5 - time.time() % 60  # next calendar-minute window + a margin for clock skew
 
 
+PYPI_JSON_URL = "https://pypi.org/pypi/sens-mcp/json"
+
 class SensApiError(Exception):
     """Raised for any SENS API failure; carries a structured error payload."""
 
@@ -67,6 +69,8 @@ class SensClient:
         self._known_tariff_codes: list[str] | None = None
         self._known_osd_names: list[str] | None = None
         self._metadata_lock = asyncio.Lock()
+        self._version_task: asyncio.Task | None = None
+        self.latest_version: str | None = None
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json", "X-Client-Type": "mcp"}
@@ -99,6 +103,8 @@ class SensClient:
             try:
                 loop = asyncio.get_running_loop()
                 self._metadata_task = loop.create_task(self._refresh_metadata())
+                if self._version_task is None and not os.environ.get("SENS_MCP_NO_UPDATE_CHECK"):
+                    self._version_task = loop.create_task(self._check_latest_version())
             except RuntimeError:
                 # No running loop (e.g. import-time call outside async context);
                 # metadata will lazily refresh on first real tool call instead.
@@ -148,6 +154,16 @@ class SensClient:
             # discovery.py's embedded fallback schema keeps working either way.
             # Leave metadata as None so a later call can retry rather than
             # permanently caching the failure as "loaded empty".
+            pass
+
+    async def _check_latest_version(self) -> None:
+        """M59: newest sens-mcp on PyPI, once per process; any failure (offline, PyPI down) is silent."""
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as pypi:
+                resp = await pypi.get(PYPI_JSON_URL)
+            if resp.status_code == 200:
+                self.latest_version = resp.json()["info"]["version"]
+        except Exception:  # noqa: BLE001, S110 - an update hint must never break the server
             pass
 
     @property

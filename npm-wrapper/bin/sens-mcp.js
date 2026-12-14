@@ -17,7 +17,8 @@ function main() {
     process.exit(1);
   }
 
-  const result = childProcess.spawnSync("uvx", ["sens-mcp", ...process.argv.slice(2)], {
+  // M59: @latest, or uvx keeps serving its cached (old) build after a release
+  const result = childProcess.spawnSync("uvx", ["sens-mcp@latest", ...process.argv.slice(2)], {
     stdio: "inherit",
     env: process.env,
   });
