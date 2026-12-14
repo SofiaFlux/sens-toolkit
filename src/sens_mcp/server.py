@@ -285,13 +285,16 @@ async def get_prices(
 ) -> dict[str, Any]:
     """Fetch composite electricity prices and rate breakdown for a given DSO +
     tariff, optionally scoped to a retailer, date, market, region, and annual
-    consumption. When `annual_kwh` is provided, the backend computes exact
-    annual capacity fees and volume-weighted totals — never re-derive these
-    client-side.
+    consumption. `summary` totals are per kWh / per month and do not depend on
+    `annual_kwh`. Each offer's `capacity_fee` (opłata mocowa) is separate from
+    `fixed_total`: for households `annual_kwh` selects its band
+    (`household_pln_per_month`); without it the band is unknown. SENS does not
+    compute an annual cost: if you estimate one, say it is your estimate.
 
     Some retailer tariffs are printed once per customer kind: offers then carry
     `customer_variant` PROSUMER or NON_PROSUMER (null = same for everyone). Pass
-    `prosumer=true|false` to keep only that customer's offers.
+    `prosumer=true|false` to keep only that customer's offers; it changes nothing
+    when no offer has a customer_variant (e.g. a distribution tariff alone).
 
     `detail_level="summary"` (default) strips verbose audit fields for token
     economy; use `detail_level="detailed"` for the full raw payload.

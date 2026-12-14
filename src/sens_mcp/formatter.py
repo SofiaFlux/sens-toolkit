@@ -57,6 +57,30 @@ def _market_supply_summary(supply: Any) -> dict[str, Any] | None:
     return compact or None
 
 
+def _capacity_fee_summary(offer: dict[str, Any]) -> dict[str, Any] | None:
+    """M55 (QA Nexa 14.12): annual_kwh resolved the household capacity-fee band, but summary mode dropped it with `global`.
+    Kept apart from fixed_total, which by contract excludes the capacity fee (opłata mocowa)."""
+    g = offer.get("global") if isinstance(offer.get("global"), dict) else {}
+    fees = g.get("national_fees") if isinstance(g.get("national_fees"), dict) else {}
+    household = fees.get("capacity_fee_household") if isinstance(fees.get("capacity_fee_household"), dict) else None
+    out: dict[str, Any] = {}
+    if household:
+        resolved = household.get("resolved")
+        if resolved:
+            out["household_pln_per_month"] = resolved.get("value_pln_per_month")
+            out["household_band"] = resolved.get("band")
+        elif household.get("bands"):
+            out["household_pln_per_month"] = None
+            out["household_note"] = "Pass annual_kwh to select the consumption band of the household capacity fee."
+    if fees.get("capacity_fee_non_household_pln_per_kwh") is not None and not household:
+        out["non_household_pln_per_kwh"] = fees["capacity_fee_non_household_pln_per_kwh"]
+        out["non_household_note"] = "Charged only on consumption in the capacity-fee hours; see get_regulated_fees for the window."
+    if not out:
+        return None
+    out["in_fixed_total"] = False
+    return out
+
+
 def format_price_response(payload: dict[str, Any], detail_level: str = "summary") -> dict[str, Any]:
     """Trim a /api/v1/prices JSON payload for the given detail level."""
     if detail_level == "detailed":
@@ -99,6 +123,7 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
             "region": offer.get("region"),
             "zones": offer.get("zones"),
             "summary": _strip_audit_fields(summary),
+            "capacity_fee": _capacity_fee_summary(offer),
             "supply": market_supply,
         }
         trimmed_offers.append({k: v for k, v in trimmed_offer.items() if v is not None})
