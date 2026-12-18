@@ -84,3 +84,11 @@ def test_summary_keeps_customer_variant():
     """M36 (3.12): PROSUMER / NON_PROSUMER offers of one tariff must stay distinguishable in summary."""
     payload = {**SAMPLE_PAYLOAD, "offers": [{**SAMPLE_PAYLOAD["offers"][0], "customer_variant": "PROSUMER"}]}
     assert format_price_response(payload, detail_level="summary")["offers"][0]["customer_variant"] == "PROSUMER"
+
+
+def test_summary_keeps_zone_schedule():
+    # 18.12 ENERGY TREND: zone hours of a 3-zone tariff were only in detail_level="detailed"
+    from sens_mcp.formatter import format_price_response
+    zs = {"clock_basis": "WINTER_TIME", "windows": [{"zone_key": "MID_PRICE", "from": "22:00", "to": "06:00"}]}
+    out = format_price_response({"offers": [{"tariff_code": "B23", "distribution": {"tariff_id": "x", "zone_schedule": zs}}]})
+    assert out["offers"][0]["zone_schedule"] == zs

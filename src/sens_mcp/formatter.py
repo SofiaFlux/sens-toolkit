@@ -122,6 +122,8 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
             "effective_to": dist.get("effective_to"),
             "region": offer.get("region"),
             "zones": offer.get("zones"),
+            # 18.12 (ENERGY TREND): the zone hours are the answer to "when is which rate" -- summary must not drop them.
+            "zone_schedule": dist.get("zone_schedule"),
             "summary": _strip_audit_fields(summary),
             "capacity_fee": _capacity_fee_summary(offer),
             "supply": market_supply,

@@ -580,7 +580,9 @@ async def get_regulated_fees(
     jakościowa) of the PSE tariff: SoSJ x kok for end users (NON_SPECIAL), SoSJ x kos unrounded for special consumers (SPECIAL),
     each in force until the next PSE decision.
 
-    fee_type: capacity | oze | cogeneration | quality (all when omitted).
+    fee_type: capacity | oze | cogeneration | quality | quality_zonal (all when omitted). quality_zonal (from 2027-01-01: A, B,
+    C over 16 kW, G over 1 kV) = the PSE zonal quality rates with charging_window hours, days, season_from/season_to (MM-DD)
+    and clock_basis LOCAL -- pass a date in 2027 or later.
     customer_scope: HOUSEHOLD_LUMP_SUM | NON_LUMP_SUM | ALL | NON_SPECIAL | SPECIAL.
     Either `date` (YYYY-MM-DD, rates in force that day; today when nothing is given) or `date_from` + `date_to`
     (every rate whose validity overlaps the range, at most 10 years), e.g. the quarterly business capacity rates of 2027.
