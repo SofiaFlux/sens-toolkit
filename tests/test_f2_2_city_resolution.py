@@ -32,3 +32,13 @@ def test_region_mazowieckie_keeps_warszawa():
     assert dso("Warszawa", region="mazowieckie") == "Stoen Operator Sp. z o.o."
     assert dso("Warszawa", region="Warszawa") == "Stoen Operator Sp. z o.o."
     assert dso("Bydgoszcz", region="pomorskie") is None  # Enea: Kujawsko-Pomorskie is not Pomorskie
+
+
+import asyncio
+from sens_mcp import server
+
+
+def test_dropped_characters_are_said():
+    """F3-6 (QA 20.12): emoji / control characters are reported, not silently dropped."""
+    out = asyncio.run(server.resolve_operator("Kraków\U0001F600\u200b"))
+    assert out["dso"] == "TAURON Dystrybucja S.A." and out["ignored_characters"] == ["\U0001F600", "\u200b"]

@@ -10,6 +10,7 @@ import difflib
 import functools
 import json
 import re
+import unicodedata
 from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -242,6 +243,17 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     # Preserve a zero-network fast path only for high-confidence embedded
     # identity matches. Typo-distance matching is intentionally delayed until
     # live catalog identities have had a chance to match.
+    # F3-6 (QA 20.12): emoji / control / format characters were dropped silently and the match came back 'approximate' with no word why
+    cleaned = "".join(ch for ch in query if unicodedata.category(ch) not in ("So", "Cc", "Cf", "Cs", "Co"))
+    if cleaned != query:
+        out = await _resolve(cleaned, region)
+        if isinstance(out, dict):
+            out = {**out, "ignored_characters": [c for c in query if c not in cleaned][:10]}
+        return out
+    return await _resolve(query, region)
+
+
+async def _resolve(query: str, region: str | None) -> dict[str, Any]:
     result = discovery.resolve_operator(query, region=region, allow_fuzzy=False)
     if result is not None:
         return _with_match_kind(query, result)
