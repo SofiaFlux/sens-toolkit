@@ -156,9 +156,15 @@ def _operator_resolution_error(
         "error_code": "UNRESOLVABLE_OPERATOR",
         "message": f"Could not resolve '{query}' to any known OSD or retailer.",
         "suggestions": {
-            "major_dsos": [op.osd for op in discovery.OPERATORS],
+            "major_dsos": {op.osd: op.region for op in discovery.OPERATORS},
         },
-        "remediation": "Check the spelling. The API knows about 170 OSDs and retailers: pass the operator name straight to get_prices(dso=...), which resolves smaller operators too.",
+        # F2-2 (QA 20.12): towns used to be typo-matched to a capital (Lubin -> Lublin -> PGE); a wrong OSD is worse than no answer
+        "remediation": (
+            "A town or village other than a voivodeship capital is not mapped to its OSD yet: do not guess from the voivodeship, "
+            "one voivodeship can have two OSDs. Ask the user for the distributor (OSD) named on the electricity bill and resolve that "
+            "name. A company name: check the spelling; the API knows about 170 OSDs and retailers, and get_prices(dso=...) also "
+            "resolves the smaller ones."
+        ),
     }
 
 

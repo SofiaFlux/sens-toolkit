@@ -32,6 +32,8 @@ class Operator:
     region: str
     aliases: tuple[str, ...]
     supported_tariff_groups: tuple[str, ...] = ("G", "C", "B", "A")
+    # F2-2 (QA 20.12): city names match exactly only, never by typo distance (Lubin -> Lublin -> PGE, Inowrocław -> Wrocław -> TAURON)
+    cities: tuple[str, ...] = ()
 
 
 OPERATORS: tuple[Operator, ...] = (
@@ -39,36 +41,38 @@ OPERATORS: tuple[Operator, ...] = (
         osd="PGE Dystrybucja S.A.",
         default_retailer="PGE Obrót S.A.",
         region="Mazowieckie / Łódzkie / Lubelskie / Podlaskie / Podkarpackie / Świętokrzyskie",
-        aliases=("pge", "pge dystrybucja", "pge dystrybucja s.a.", "pge obrot", "pge obrót",
-                 # voivodeship capitals served by this OSD (M53, 14.12: Łódź/Lublin were unresolvable)
-                 "łódź", "lodz", "lublin", "białystok", "bialystok", "rzeszów", "rzeszow", "kielce"),
+        aliases=("pge", "pge dystrybucja", "pge dystrybucja s.a.", "pge obrot", "pge obrót"),
+        # voivodeship capitals served by this OSD (M53, 14.12: Łódź/Lublin were unresolvable)
+        cities=("łódź", "lodz", "lublin", "białystok", "bialystok", "rzeszów", "rzeszow", "kielce"),
     ),
     Operator(
         osd="TAURON Dystrybucja S.A.",
         default_retailer="TAURON Sprzedaż Sp. z o.o.",
         region="Małopolskie / Śląskie / Opolskie / Dolnośląskie / Świętokrzyskie",
-        aliases=("tauron", "tauron dystrybucja", "tauron sprzedaz", "tauron sprzedaż", "kraków", "krakow", "katowice",
-                 "wrocław", "wroclaw", "opole"),
+        aliases=("tauron", "tauron dystrybucja", "tauron sprzedaz", "tauron sprzedaż"),
+        cities=("kraków", "krakow", "katowice", "wrocław", "wroclaw", "opole"),
     ),
     Operator(
         osd="Enea Operator Sp. z o.o.",
         default_retailer="Enea S.A.",
         region="Wielkopolskie / Zachodniopomorskie / Lubuskie / Kujawsko-Pomorskie",
-        aliases=("enea", "enea operator", "poznan", "poznań", "szczecin", "bydgoszcz", "zielona góra", "zielona gora",
-                 "gorzów wielkopolski", "gorzow wielkopolski", "gorzów", "gorzow"),
+        aliases=("enea", "enea operator"),
+        cities=("poznan", "poznań", "szczecin", "bydgoszcz", "zielona góra", "zielona gora",
+                "gorzów wielkopolski", "gorzow wielkopolski", "gorzów", "gorzow"),
     ),
     Operator(
         osd="Energa-Operator S.A.",
         default_retailer="ENERGA-OBRÓT S.A.",
         region="Pomorskie / Warmińsko-Mazurskie / Kujawsko-Pomorskie (część)",
-        aliases=("energa", "energa-operator", "energa operator", "energa obrot", "energa obrót", "gdansk", "gdańsk",
-                 "toruń", "torun", "olsztyn"),
+        aliases=("energa", "energa-operator", "energa operator", "energa obrot", "energa obrót"),
+        cities=("gdansk", "gdańsk", "toruń", "torun", "olsztyn"),
     ),
     Operator(
         osd="Stoen Operator Sp. z o.o.",
         default_retailer="E.ON Polska S.A.",  # M57: sprzedawca z urzędu in Warsaw; SENS serves its tariffs
-        region="Warszawa (miasto)",
-        aliases=("stoen", "stoen operator", "warszawa", "warsaw"),
+        region="Warszawa (miasto) / Mazowieckie (tylko Warszawa)",  # F1-7: region='mazowieckie' must not reject Warszawa
+        aliases=("stoen", "stoen operator"),
+        cities=("warszawa", "warsaw"),
     ),
 )
 
@@ -120,7 +124,7 @@ exact values the API expects.
 | TAURON Dystrybucja S.A. | TAURON Sprzedaż Sp. z o.o. | Małopolskie / Śląskie / Opolskie / Dolnośląskie / Świętokrzyskie |
 | Enea Operator Sp. z o.o. | Enea S.A. | Wielkopolskie / Zachodniopomorskie / Lubuskie / Kujawsko-Pomorskie |
 | Energa-Operator S.A. | ENERGA-OBRÓT S.A. | Pomorskie / Warmińsko-Mazurskie / Kujawsko-Pomorskie (część) |
-| Stoen Operator Sp. z o.o. | E.ON Polska S.A. | Warszawa (miasto) |
+| Stoen Operator Sp. z o.o. | E.ON Polska S.A. | Warszawa (miasto) / Mazowieckie (tylko Warszawa) |
 
 The table above is the embedded offline fallback. When the live SENS catalog is
 reachable, `resolve_operator` also discovers additional OSD names from it.
@@ -189,11 +193,8 @@ def _region_matches(op: Operator, region: str | None) -> bool:
         return True
     if requested == _normalize_region_fragment(op.region):
         return True
-    return requested in {
-        _normalize_region_fragment(part)
-        for part in op.region.split("/")
-        if _normalize_region_fragment(part)
-    }
+    parts = [_normalize_region_fragment(part) for part in op.region.split("/")]
+    return any(part == requested or part.startswith(requested + " ") for part in parts if part)
 
 
 def _build_alias_index() -> dict[str, Operator]:
@@ -219,6 +220,13 @@ def _clean_live_osds(live_osds: list[str] | None) -> list[str]:
         },
         key=str.casefold,
     )
+
+
+def _live_name_match(q: str, name: str) -> bool:
+    """F2-2 (QA 20.12): a query matches a live OSD name from its start (the company, 'polenergia', 'pkp energetyka'), not a town
+    inside it: 'gdynia' picked 'Zarząd Morskiego Portu Gdynia' for a Gdynia household (Energa)."""
+    n = _normalize(name)
+    return n.startswith(q) or n in q
 
 
 def _live_osd_to_dict(osd: str) -> dict:
@@ -248,11 +256,7 @@ def _resolve_live_osd(query: str, live_osds: list[str] | None) -> dict | None:
         return None
 
     q = _normalize(query)
-    direct = [
-        name
-        for name in names
-        if q == _normalize(name) or q in _normalize(name) or _normalize(name) in q
-    ]
+    direct = [name for name in names if _live_name_match(q, name)]
     if len(direct) == 1:
         return _live_osd_to_dict(direct[0])
     if len(direct) > 1:
@@ -295,6 +299,8 @@ def resolve_operator(
         candidates = [op.osd, *op.aliases]
         if op.default_retailer is not None:
             candidates.append(op.default_retailer)
+        if q in {_normalize(c) for c in op.cities}:
+            candidates.append(q)  # a city matches only whole (F2-2)
         for cand in candidates:
             cand_n = _normalize(cand)
             # Query-as-prefix/substring is useful for short aliases (e.g. `ene`
@@ -359,7 +365,7 @@ def is_exact_name(query: str, dso: str) -> bool:
     names = [dso]
     for op in OPERATORS:
         if op.osd == dso:
-            names += [*op.aliases, *([op.default_retailer] if op.default_retailer else [])]
+            names += [*op.aliases, *op.cities, *([op.default_retailer] if op.default_retailer else [])]
     return any(q == _normalize(n) or q in _normalize(n) for n in names)
 
 
@@ -382,11 +388,7 @@ def resolve_operator_candidates(
 
     live_names = _clean_live_osds(live_osds)
     live_norm = {_normalize(name): name for name in live_names}
-    direct_live = [
-        name
-        for name in live_names
-        if q in _normalize(name) or _normalize(name) in q
-    ]
+    direct_live = [name for name in live_names if _live_name_match(q, name)]
     fuzzy_live = [
         live_norm[value]
         for value in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.6)
