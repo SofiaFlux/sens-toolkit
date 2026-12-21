@@ -231,6 +231,43 @@ def _live_name_match(q: str, name: str) -> bool:
     return n.startswith(q) or n in q
 
 
+_LEGAL_FORM = {"sp", "z", "o", "oo", "spolka", "ograniczona", "ograniczonej", "odpowiedzialnoscia", "s", "a", "sa", "akcyjna", "spj", "jawna",
+               "komandytowa", "k"}
+
+
+def _tokens(s: str) -> list[str]:
+    folded = unicodedata.normalize("NFKD", s.casefold().replace("ł", "l"))
+    return re.findall(r"[a-z0-9]+", "".join(ch for ch in folded if not unicodedata.combining(ch)))
+
+
+def _name_key(name: str) -> str:
+    """The company name without its legal form: 'Plus Energia sp. z o.o.' == 'Plus Energia Spółka z ograniczoną odpowiedzialnością'."""
+    return " ".join(t for t in _tokens(name) if t not in _LEGAL_FORM)
+
+
+def _inside_name(query: str, name: str) -> bool:
+    """The query is a run of words in the middle of the name -- a town ('Jelenia Góra' in 'ECO Jelenia Góra') or a generic phrase
+    ('Azoty Zakłady'): no evidence for this company, and none for another one either."""
+    phrase = " ".join(t for t in _tokens(query) if t not in _LEGAL_FORM)
+    full = " ".join(t for t in _tokens(name) if t not in _LEGAL_FORM)
+    return " " in phrase and f" {phrase} " in f" {full} " and not full.startswith(phrase)
+
+
+def _words_match(query: str, name: str) -> bool:
+    """QA 21.12 (Nexa): short forms people use for small OSDs -- 'Azoty Police', 'ZIE Klak'. Every query word must be a word of the name,
+    a prefix (>= 5 letters) of one, or the initials of consecutive words ('zie' = Zakład Instalacji Elektroenergetycznych). Two words
+    at least: a single word is usually a town ('Gdynia' must not pick the Gdynia port authority, F2-2)."""
+    q = [t for t in _tokens(query) if t not in _LEGAL_FORM]
+    w = [t for t in _tokens(name) if t not in _LEGAL_FORM]
+    if len(q) < 2:
+        return False
+    initials = "".join(t[0] for t in w)
+
+    def hit(t: str) -> bool:
+        return t in w or (len(t) >= 5 and any(x.startswith(t) for x in w)) or (len(t) >= 2 and t.isalpha() and t in initials)
+    return all(hit(t) for t in q)
+
+
 def _live_osd_to_dict(osd: str) -> dict:
     """Return the common resolver shape without inventing unavailable metadata."""
     # M53: a live name that IS one of the embedded operators (typo -> live fuzzy match) keeps its known metadata
@@ -259,9 +296,16 @@ def _resolve_live_osd(query: str, live_osds: list[str] | None) -> dict | None:
 
     q = _normalize(query)
     direct = [name for name in names if _live_name_match(q, name)]
-    if len(direct) == 1:
+    if len({_name_key(name) for name in direct}) == 1:  # QA 21.12: 'sp. z o.o.' and 'Spółka z o.o.' spellings of one company
         return _live_osd_to_dict(direct[0])
     if len(direct) > 1:
+        return None
+    if any(_inside_name(query, name) for name in names):
+        return None
+    words = [name for name in names if _words_match(query, name)]
+    if len({_name_key(name) for name in words}) == 1:
+        return _live_osd_to_dict(words[0])
+    if len(words) > 1:
         return None
 
     normalized_to_names: dict[str, list[str]] = {}
@@ -333,6 +377,9 @@ def resolve_operator(
             return live_match
 
     if not allow_fuzzy:
+        return None
+    # QA 21.12: 'Zael Dystrybucja' / 'PAD RES Dystrybucja' typo-matched 'PGE Dystrybucja'; when the words name a catalog company, no guess
+    if any(_inside_name(query, n) or _words_match(query, n) for n in _clean_live_osds(live_osds)):
         return None
 
     # Keep typo tolerance deliberately strict. At 0.6, a previously unknown
