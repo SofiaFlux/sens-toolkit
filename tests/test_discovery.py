@@ -106,7 +106,8 @@ def test_search_tariffs_can_include_live_catalog_codes():
 
     assert "G12as" in home
     assert "C11em" in small
-    assert {"Bt21", "R"}.issubset(industry)
+    assert "Bt21" in industry
+    assert "R" in small and "R" not in industry  # F2-4 (21.12): R = ryczałt, not industry
 
 
 def test_known_tariff_codes_nonempty():

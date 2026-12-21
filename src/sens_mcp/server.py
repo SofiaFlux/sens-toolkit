@@ -308,6 +308,7 @@ async def search_tariffs(
             live_codes=client.known_tariff_codes,
             operator_codes=op_codes,
             code_zones=client.zones_by_code,
+            upcoming=discovery.operator_upcoming(resolved["dso"], client.upcoming_by_osd) if resolved else None,
         ),
     }
     if resolved:

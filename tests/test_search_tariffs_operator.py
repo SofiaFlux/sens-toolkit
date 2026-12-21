@@ -54,3 +54,14 @@ async def test_without_catalog_the_filter_is_not_applied_and_says_so():
     respx.get(f"{API}/tariffs").mock(return_value=httpx.Response(500))
     result = await server.search_tariffs(customer_type="home", operator="Stoen Operator")
     assert result["status"] == "ok" and "not applied" in result["note"]
+
+
+@respx.mock
+async def test_next_year_codes_say_from_when_and_current_ones_stay():
+    """F2-4 (QA 20.12): in December the 2027 tariff's new code (G12Aktywna) is listed with available_from; 2026 codes still in force stay."""
+    rows = [_row(STOEN, "G11", 2026), _row(STOEN, "G12", 2026, zones=2),
+            dict(_row(STOEN, "G11", 2027), effective_from="2099-01-01"), dict(_row(STOEN, "G12Aktywna", 2027, zones=2), effective_from="2099-01-01")]
+    respx.get(f"{API}/tariffs").mock(return_value=httpx.Response(200, json={"data": rows, "total": len(rows)}))
+    result = await server.search_tariffs(customer_type="home", operator="Stoen Operator")
+    got = {t["code"]: t.get("available_from") for t in result["tariffs"]}
+    assert got == {"G11": None, "G12": None, "G12Aktywna": "2099-01-01"}

@@ -12,6 +12,7 @@ Also centralizes structured-error mapping for real HTTP failures
 from __future__ import annotations
 
 import asyncio
+import datetime
 import re
 from collections import Counter
 import contextlib
@@ -159,18 +160,35 @@ class SensClient:
                 },
                 key=str.casefold,
             )
-            # per OSD only the codes of its newest tariff year: older years carry retired codes (Stoen C12eko)
-            by_osd_year: dict[str, dict[int, set[str]]] = {}
+            # zone count per code (majority vote over the catalog rows)
             zone_votes: dict[str, Counter] = {}
             for row in items:
                 if not isinstance(row, dict) or not row.get("tariff_code"):
                     continue
-                year = re.search(r"_(\d{4})$", str(row.get("tariff_id") or ""))
-                if year and str(row.get("operator_type", "")).upper() == "OSD" and isinstance(row.get("operator_name"), str):
-                    by_osd_year.setdefault(row["operator_name"].strip(), {}).setdefault(int(year.group(1)), set()).add(row["tariff_code"])
                 if isinstance(row.get("zone_count"), int):
                     zone_votes.setdefault(row["tariff_code"], Counter())[row["zone_count"]] += 1
-            self._codes_by_osd = {osd: years[max(years)] for osd, years in by_osd_year.items()}
+            # F2-4 (QA 20.12): the newest tariff year gave 2027 codes in December (G12Aktywna, G12f: not in force yet) and hid the 2026 ones
+            # still in force. Now: the newest year among tariffs that have started (a 2026 tariff past its end still applies, art. 47 ust. 2c)
+            # + codes of tariffs that start later, with their first start.
+            today = datetime.date.today().isoformat()
+            started_years: dict[str, dict[int, set[str]]] = {}
+            upcoming: dict[str, dict[str, str]] = {}
+            for row in items:
+                if not isinstance(row, dict) or not row.get("tariff_code") or str(row.get("operator_type", "")).upper() != "OSD" \
+                        or not isinstance(row.get("operator_name"), str):
+                    continue
+                osd, code = row["operator_name"].strip(), row["tariff_code"]
+                start = row.get("effective_from") or row.get("earliest_possible_effective_date")
+                if start and str(start) > today:
+                    prev = upcoming.setdefault(osd, {}).get(code)
+                    upcoming[osd][code] = min(prev, str(start)) if prev else str(start)
+                    continue
+                year = re.search(r"_(\d{4})$", str(row.get("tariff_id") or ""))
+                if year:
+                    started_years.setdefault(osd, {}).setdefault(int(year.group(1)), set()).add(code)
+            current = {osd: years[max(years)] for osd, years in started_years.items()}
+            self._codes_by_osd = {osd: current.get(osd, set()) | set(upcoming.get(osd, {})) for osd in set(current) | set(upcoming)}
+            self._upcoming_by_osd = {osd: {c: d for c, d in codes.items() if c not in current.get(osd, set())} for osd, codes in upcoming.items()}
             self._zones_by_code = {code: votes.most_common(1)[0][0] for code, votes in zone_votes.items()}
             self._known_tariff_codes = codes
             self._known_osd_names = osd_names
@@ -198,6 +216,11 @@ class SensClient:
     @property
     def codes_by_osd(self) -> dict[str, set[str]]:
         return self._codes_by_osd
+
+    @property
+    def upcoming_by_osd(self) -> dict[str, dict[str, str]]:
+        """{osd: {code: first start}} for codes not in force today (F2-4)."""
+        return getattr(self, "_upcoming_by_osd", {})
 
     @property
     def zones_by_code(self) -> dict[str, int]:

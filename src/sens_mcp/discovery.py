@@ -419,9 +419,9 @@ def _live_code_customer_type(code: str) -> CustomerType | None:
     normalized = code.strip().upper()
     if normalized.startswith("G"):
         return "home"
-    if normalized.startswith("C"):
+    if normalized.startswith(("C", "R")):  # F2-4: R = ryczałt (street lights, billboards, small unmetered loads), not industry
         return "small_business"
-    if normalized.startswith(("A", "B", "R")):
+    if normalized.startswith(("A", "B")):
         return "industry"
     return None
 
@@ -433,6 +433,7 @@ def search_tariffs(
     live_codes: list[str] | None = None,
     operator_codes: set[str] | None = None,
     code_zones: dict[str, int] | None = None,
+    upcoming: dict[str, str] | None = None,
 ) -> list[dict]:
     """Filter the embedded catalog and optionally enrich it with live codes.
 
@@ -446,14 +447,18 @@ def search_tariffs(
     results = [g for g in TARIFF_GROUPS if customer_type in g.customer_types]
     if zone_preference is not None:
         results = [g for g in results if g.zone_preference == zone_preference]
+    spelling: dict[str, str] = {}
     if operator_codes is not None:
-        allowed = {c.casefold() for c in operator_codes}
-        results = [g for g in results if g.code.casefold() in allowed]
-        live_codes = [c for c in (live_codes or []) if c.casefold() in allowed]
+        # F2-4 (QA 20.12): the operator's own spelling ('C11s', not another OSD's 'C11S'), so the code works in get_prices as returned
+        spelling = {c.casefold(): c for c in sorted(operator_codes)}
+        results = [g for g in results if g.code.casefold() in spelling]
+        live_codes = [spelling[c.casefold()] for c in (live_codes or []) if c.casefold() in spelling] + sorted(operator_codes)
+    # F2-4: live codes join a zone_preference only when the zone count decides it (1 or 3 zones); 2-zone kinds stay curated-only
+    pref_zones = {"1-zone": 1, "3-zone": 3}.get(zone_preference or "")
 
     response = [
         {
-            "code": g.code,
+            "code": spelling.get(g.code.casefold(), g.code),
             "name": g.name,
             "description": g.description,
             "zones": g.zones,
@@ -461,10 +466,12 @@ def search_tariffs(
         for g in results
     ]
 
-    if zone_preference is None and live_codes:
+    if (zone_preference is None or pref_zones) and live_codes:
         existing = {row["code"].casefold() for row in response}
         for code in sorted(set(live_codes), key=str.casefold):
             if _live_code_customer_type(code) != customer_type or code.casefold() in existing:
+                continue
+            if pref_zones and (code_zones or {}).get(code) != pref_zones:
                 continue
             response.append(
                 {
@@ -476,6 +483,10 @@ def search_tariffs(
             )
             existing.add(code.casefold())
 
+    for row in response:  # F2-4: a code of the operator's next tariff only (2027 in December) says from when
+        start = (upcoming or {}).get(row["code"])
+        if start:
+            row["available_from"] = start
     return response
 
 
@@ -497,6 +508,19 @@ def operator_codes(dso: str, codes_by_osd: dict[str, set[str]]) -> set[str] | No
     if not exact:
         return None
     return set().union(*exact)
+
+
+def operator_upcoming(dso: str, upcoming_by_osd: dict[str, dict[str, str]]) -> dict[str, str] | None:
+    """F2-4: {code: first start} of the operator's codes not in force today, matched like operator_codes."""
+    found = operator_codes(dso, {osd: set(codes) for osd, codes in upcoming_by_osd.items()})
+    if not found:
+        return None
+    merged: dict[str, str] = {}
+    for osd, codes in upcoming_by_osd.items():
+        for code, start in codes.items():
+            if code in found:
+                merged[code] = min(merged.get(code, start), start)
+    return merged
 
 
 def known_tariff_codes() -> list[str]:
