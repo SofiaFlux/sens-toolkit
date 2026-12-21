@@ -133,6 +133,9 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
             "customer_variant": offer.get("customer_variant"),
             "effective_from": dist.get("effective_from"),
             "effective_to": dist.get("effective_to"),
+            # F2-5 (QA 20.12): a tariff past its expected end (art. 47 ust. 2c, small OSDs on 2026 rates in 2027) must say so in summary
+            "status": dist.get("status"),
+            "expected_end": dist.get("expected_end"),
             "region": offer.get("region"),
             "zones": offer.get("zones"),
             # 18.12 (ENERGY TREND): the zone hours are the answer to "when is which rate" -- summary must not drop them.

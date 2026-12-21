@@ -109,3 +109,11 @@ def test_summary_keeps_variant_select_and_totals():
     assert out["variants"] == [{"select": {"PHASES": "P3"},
                                 "variable_total_pln_per_kwh": {"Dzienny": 0.38781}, "fixed_total_pln_per_month": 24.94}]
     assert "variants" not in format_price_response({"offers": [{**offer, "variants": None}]})["offers"][0]
+
+
+def test_summary_keeps_status_and_expected_end():
+    """F2-5 (QA 20.12): PAST_EXPECTED_END and expected_end were only in detailed."""
+    offer = {"tariff_code": "G11", "distribution": {"tariff_id": "x_g11_2026", "status": "PAST_EXPECTED_END", "expected_end": "2026-12-31"},
+             "summary": {}}
+    out = format_price_response({"offers": [offer]})["offers"][0]
+    assert out["status"] == "PAST_EXPECTED_END" and out["expected_end"] == "2026-12-31"

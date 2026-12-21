@@ -335,8 +335,6 @@ async def get_prices(
     since: str | None = None,
     prosumer: bool | None = None,
     detail_level: Literal["summary", "detailed"] = "summary",
-    page: Annotated[int, Field(ge=0)] = 0,
-    size: Annotated[int, Field(ge=1, le=1000)] = 100,
 ) -> dict[str, Any]:
     """Fetch composite electricity prices and rate breakdown for a given DSO +
     tariff, optionally scoped to a retailer, date, market, region, and annual
@@ -368,8 +366,6 @@ async def get_prices(
             annual_kwh=annual_kwh,
             region=region,
             since=since,
-            page=page,
-            size=size,
             prosumer=prosumer,
         )
     except SensApiError as e:
