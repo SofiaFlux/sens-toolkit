@@ -92,3 +92,20 @@ def test_summary_keeps_zone_schedule():
     zs = {"clock_basis": "WINTER_TIME", "windows": [{"zone_key": "MID_PRICE", "from": "22:00", "to": "06:00"}]}
     out = format_price_response({"offers": [{"tariff_code": "B23", "distribution": {"tariff_id": "x", "zone_schedule": zs}}]})
     assert out["offers"][0]["zone_schedule"] == zs
+
+
+def test_summary_keeps_variant_select_and_totals():
+    """F2-6/Q11 (21.12): Energa G12as 2027 -- the P3 fixed fee lives only in variants[]; summary must show it."""
+    offer = {
+        "tariff_code": "G12as", "variant": "wariant 3",
+        "distribution": {"tariff_id": "energa-operator_g12as_v3_2027"},
+        "summary": {"fixed_total_pln_per_month": 0},
+        "variants": [{"select": {"PHASES": "P3"}, "summary": {
+            "variable_total_pln_per_kwh": {"Dzienny": 0.38781}, "fixed_total_pln_per_month": 24.94,
+            "fixed_total_note": None, "energy_avg_pln_per_kwh": None}}],
+    }
+    out = format_price_response({"offers": [offer]})["offers"][0]
+    assert out["variant"] == "wariant 3"
+    assert out["variants"] == [{"select": {"PHASES": "P3"},
+                                "variable_total_pln_per_kwh": {"Dzienny": 0.38781}, "fixed_total_pln_per_month": 24.94}]
+    assert "variants" not in format_price_response({"offers": [{**offer, "variants": None}]})["offers"][0]

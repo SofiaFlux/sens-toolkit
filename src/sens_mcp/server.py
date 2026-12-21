@@ -319,7 +319,10 @@ async def get_prices(
     when no offer has a customer_variant (e.g. a distribution tariff alone).
 
     `detail_level="summary"` (default) strips verbose audit fields for token
-    economy; use `detail_level="detailed"` for the full raw payload.
+    economy; use `detail_level="detailed"` for the full raw payload. An offer
+    with alternatives (e.g. 1- vs 3-phase, night baseline) carries `variants`:
+    each `select` names the variant and gives its totals; pick the one that
+    fits the customer, `summary` alone then may lack that fee.
     """
     client = get_client()
     try:
