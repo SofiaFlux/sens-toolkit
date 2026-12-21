@@ -115,7 +115,7 @@ class TestDiscoveryToolsLive:
             assert result["status"] == "error"
             assert result["error_code"] == "AMBIGUOUS_OPERATOR"
             candidates = result["suggestions"]["did_you_mean"]
-            assert any("Enea" in c for c in candidates)
+            assert any("Enea" in c for c in candidates), candidates
             assert any("Energa" in c for c in candidates)
 
     async def test_resolve_operator_unresolvable(self):

@@ -441,7 +441,7 @@ def resolve_operator_candidates(
     # M53: 0.4 suggested Stoen for "Wrocław" and random OSDs for gibberish; 0.6 still pairs "ene" with Enea/Energa
     embedded = [_ALIAS_INDEX[m].osd for m in difflib.get_close_matches(q, _ALIAS_INDEX.keys(), n=n, cutoff=0.6)]
     fuzzy_live = [live_norm[v] for v in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.6)]
-    for osd in [*direct_live, *embedded, *fuzzy_live]:
+    for osd in [*embedded, *direct_live, *fuzzy_live]:
         if osd not in seen:
             seen.append(osd)
     seen = [name for name in seen if not _inside_name(query, name)]  # 'Jelenia Góra' is a town, not 'ECO Jelenia Góra'
