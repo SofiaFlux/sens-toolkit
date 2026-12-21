@@ -44,3 +44,14 @@ def test_words_of_a_smaller_catalog_osd_never_typo_match_a_big_one():
     assert discovery.resolve_operator("Energomedia Operator", live_osds=live) is None
     assert discovery.resolve_operator("PGE Dystrybucja", live_osds=live)["dso"] == "PGE Dystrybucja S.A."
     assert discovery.resolve_operator("tauorn", live_osds=live)["dso"].startswith("TAURON")  # typo tolerance kept
+
+
+def test_suggestions_put_catalog_names_with_the_query_words_first():
+    live = LIVE + ["ZAEL-DYSTRYBUCJA 2 Sp. z o.o.", "PGE Dystrybucja S.A."]
+    assert discovery.resolve_operator_candidates("Zael Dystrybucja", live_osds=live)[0] == "ZAEL-DYSTRYBUCJA 2 Sp. z o.o."
+    assert discovery.resolve_operator_candidates("Azoty", live_osds=live)[:2] == [n for n in sorted(live, key=str.casefold) if "Azoty" in n][:2]
+
+
+def test_a_town_gets_no_company_suggestion():
+    assert discovery.resolve_operator_candidates("Gdynia", live_osds=LIVE) == []
+    assert discovery.resolve_operator_candidates("Jelenia Góra", live_osds=LIVE + ["ECO Jelenia Góra Sp. z o.o."]) == []

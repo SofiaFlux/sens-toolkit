@@ -427,26 +427,24 @@ def resolve_operator_candidates(
     if not query or not query.strip():
         return []
     q = _normalize(query)
-    # M53: 0.4 suggested Stoen for "Wrocław" and random OSDs for gibberish; 0.6 still pairs "ene" with Enea/Energa
-    matches = difflib.get_close_matches(q, _ALIAS_INDEX.keys(), n=n, cutoff=0.6)
-    seen: list[str] = []
-    for m in matches:
-        osd = _ALIAS_INDEX[m].osd
-        if osd not in seen:
-            seen.append(osd)
-
+    # QA 21.12: catalog names holding every query word come first ('Zael Dystrybucja' suggested PGE first; 'Azoty' suggested nothing)
+    qw = [t for t in _tokens(query) if t not in _LEGAL_FORM]
+    def holds(name: str) -> bool:
+        # one word only among the first two words of the name: 'Azoty' (Grupa Azoty), not a town ('Wrocław', 'Gdynia') further in
+        w = [t for t in _tokens(name) if t not in _LEGAL_FORM]
+        w = w[:2] if len(qw) == 1 else w
+        return bool(qw) and all(any(x == t or (len(t) >= 4 and x.startswith(t)) for x in w) for t in qw)
+    seen: list[str] = [name for name in _clean_live_osds(live_osds) if holds(name)][:n]
     live_names = _clean_live_osds(live_osds)
     live_norm = {_normalize(name): name for name in live_names}
     direct_live = [name for name in live_names if _live_name_match(q, name)]
-    fuzzy_live = [
-        live_norm[value]
-        for value in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.6)
-    ]
-    for osd in [*direct_live, *fuzzy_live]:
+    # M53: 0.4 suggested Stoen for "Wrocław" and random OSDs for gibberish; 0.6 still pairs "ene" with Enea/Energa
+    embedded = [_ALIAS_INDEX[m].osd for m in difflib.get_close_matches(q, _ALIAS_INDEX.keys(), n=n, cutoff=0.6)]
+    fuzzy_live = [live_norm[v] for v in difflib.get_close_matches(q, live_norm.keys(), n=n, cutoff=0.6)]
+    for osd in [*direct_live, *embedded, *fuzzy_live]:
         if osd not in seen:
             seen.append(osd)
-        if len(seen) >= n:
-            break
+    seen = [name for name in seen if not _inside_name(query, name)]  # 'Jelenia Góra' is a town, not 'ECO Jelenia Góra'
     return seen[:n]
 
 
