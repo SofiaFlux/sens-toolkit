@@ -47,8 +47,40 @@ def _invalid_argument(tool: str, exc: ValidationError) -> dict[str, Any]:
     }
 
 
+def _schema_types(prop: dict[str, Any]) -> set[str]:
+    return {t["type"] for t in prop.get("anyOf", [prop]) if isinstance(t, dict) and "type" in t}
+
+
+def _strict_argument_errors(params: dict[str, Any], arguments: dict[str, Any]) -> list[dict[str, Any]]:
+    """F1-3/F1-9 (QA 19.12): unknown fields were ignored (`anual_kwh` -> ok, no capacity band) and pydantic's lax mode coerced
+    `annual_kwh=true` -> 1, "2000" -> 2000, `prosumer="yes"` -> True. REST answers 400; MCP now says INVALID_ARGUMENT too."""
+    props = params.get("properties", {})
+    errors = []
+    for key, value in (arguments or {}).items():
+        if key not in props:
+            errors.append({"field": key, "problem": "unknown field", "allowed": sorted(props)})
+            continue
+        types = _schema_types(props[key])
+        ok = (value is None and "null" in types) or (isinstance(value, bool) and "boolean" in types) or (
+            not isinstance(value, bool) and (
+                (isinstance(value, int) and types & {"integer", "number"}) or (isinstance(value, float) and ("number" in types or ("integer" in types and value.is_integer())))
+                or (isinstance(value, str) and "string" in types)))
+        if types and not ok:
+            errors.append({"field": key, "problem": f"expected {' or '.join(sorted(types))}, got {type(value).__name__}"})
+    return errors
+
+
 class _SensMCP(FastMCP):
     async def call_tool(self, name: str, arguments: dict[str, Any]):
+        tool = self._tool_manager.get_tool(name)
+        errors = _strict_argument_errors(tool.parameters, arguments) if tool is not None else []
+        if errors:
+            return _error_result({
+                "status": "error", "error_code": "INVALID_ARGUMENT",
+                "message": f"Invalid argument(s) for {name}: {', '.join(e['field'] for e in errors)}.",
+                "fields": errors,
+                "remediation": "Fix the listed fields (types and names as in the tool schema) and call the tool again.",
+            })
         try:
             return await super().call_tool(name, arguments)
         except ToolError as e:
@@ -76,6 +108,7 @@ def _tool(fn):
             return _error_result(result)
         return result
     mcp.tool()(wrapped)
+    mcp._tool_manager.get_tool(fn.__name__).parameters["additionalProperties"] = False  # F1-3: say it in the schema too
     return fn
 
 _client: SensClient | None = None
