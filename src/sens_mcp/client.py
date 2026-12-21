@@ -44,6 +44,11 @@ class SensApiError(Exception):
     """Raised for any SENS API failure; carries a structured error payload."""
 
     def __init__(self, error_code: str, message: str, remediation: str | None = None):
+        # F3-3/F1-17 (QA 20.12): a 5000-char query came back as Tomcat's raw HTML error page and was echoed whole; plain text, capped
+        if re.search(r"<\s*(html|!doctype|body|h1)\b", message, re.I):
+            message = " ".join(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(style|script)[^>]*>.*?</\1>", " ", message)).split())
+        if len(message) > 400:
+            message = message[:400] + "... (truncated)"
         super().__init__(message)
         self.error_code = error_code
         self.message = message

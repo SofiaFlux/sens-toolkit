@@ -89,3 +89,12 @@ async def test_aclose_awaits_cancelled_background_task():
 
     assert client._metadata_task.done()
     assert client._client is None
+
+
+def test_api_error_message_is_plain_text_and_capped():
+    """F3-3/F1-17 (QA 20.12): Tomcat's HTML error page and a 5000-char echo reached the agent whole."""
+    from sens_mcp.client import SensApiError
+    html = "<!doctype html><html><head><style>body{x}</style></head><body><h1>HTTP Status 400 – Bad Request</h1></body></html>"
+    assert SensApiError("BAD_REQUEST", html).message == "HTTP Status 400 – Bad Request"
+    long = SensApiError("BAD_REQUEST", "x" * 5000).message
+    assert len(long) < 420 and long.endswith("(truncated)")
