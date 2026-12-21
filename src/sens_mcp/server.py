@@ -343,7 +343,7 @@ async def get_prices(
     tariff: str,
     retailer: str | None = None,
     date: str | None = None,
-    market: str | None = None,
+    market: Literal["rdn", "rce"] | None = None,  # F1-14: the API's own set (invalid_market otherwise)
     annual_kwh: int | None = None,
     region: str | None = None,
     since: str | None = None,
@@ -620,8 +620,8 @@ async def get_tariff_components(
 
 @_tool
 async def get_regulated_fees(
-    fee_type: str | None = None,
-    customer_scope: str | None = None,
+    fee_type: Literal["capacity", "oze", "cogeneration", "quality", "quality_zonal"] | None = None,  # F1-14
+    customer_scope: Literal["HOUSEHOLD_LUMP_SUM", "NON_LUMP_SUM", "ALL", "NON_SPECIAL", "SPECIAL"] | None = None,
     date: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
