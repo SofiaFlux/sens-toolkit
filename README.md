@@ -78,7 +78,7 @@ Add to `.cursor/mcp.json` (see [`configs/cursor_mcp.json`](configs/cursor_mcp.js
 |---|---|
 | `resolve_operator(query, region=None)` | Fuzzy-resolve a city or company name (typo-tolerant) to the exact `dso`/`retailer` strings the API expects. |
 | `search_tariffs(customer_type, zone_preference=None, operator=None)` | Discover valid tariff codes for a customer profile (home / small business / industry). |
-| `get_prices(dso, tariff, ...)` | Fetch composite electricity prices and rate breakdown; pass `annual_kwh` for exact volume-weighted totals. |
+| `get_prices(dso, tariff, ...)` | Fetch composite electricity prices and rate breakdown (per kWh / per month); `annual_kwh` selects the household capacity-fee band. SENS does not compute an annual cost. |
 | `get_tariff_components(tariff_id)` | Inspect a tariff's URE-approved fixed/variable rate components. |
 | `get_regulated_fees(fee_type, customer_scope, date \| date_from+date_to)` | Nationwide regulated fees: capacity fee (household bands, per-kWh business rate + charging window), OZE, cogeneration. |
 | `get_regulatory_indicators(indicator, tariff_group, date \| date_from+date_to)` | URE indicators: average market/quarterly/household prices, combined averages per tariff group, risk-free rate, CO2 forward price. |
@@ -102,7 +102,7 @@ Standalone snippets that hit the SENS REST API directly:
 - Base URL: `https://api.getsens.energy`
 - Auth: `X-API-KEY: <your key>` header (not Bearer, not a query param).
 - `GET /api/v1/prices` — `osd`, `sprzedawca`, `taryfa`, `market`, `date`,
-  `annual_kwh`, `region`, `since`, `page`, `size` (max 1000).
+  `annual_kwh`, `region`, `since` (every offer in one response; `page`/`size` are not used).
 - `GET /api/v1/tariffs` — `since`/`If-Modified-Since` for delta queries,
   `page`, `size`.
 - `GET /api/v1/tariffs/components?tariff_id=...` — component breakdown for a
