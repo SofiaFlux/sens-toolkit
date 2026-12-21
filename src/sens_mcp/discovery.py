@@ -156,6 +156,8 @@ source of truth.
   discover valid tariff codes for a customer profile.
 - `get_prices(dso, tariff, ...)` — fetch composite prices and rate breakdown.
 - `get_tariff_components(tariff_id)` — inspect a tariff's URE-approved rates.
+- `get_regulated_fees(fee_type, date)` — nationwide fees: capacity (household bands), OZE, cogeneration, quality, quality_zonal (2027, PSE zones).
+- `get_regulatory_indicators(indicator, date)` — URE indicators (average market price, risk-free rate, ...); an empty period says why in meta.note.
 """
 
 

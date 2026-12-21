@@ -95,6 +95,7 @@ class _SensMCP(FastMCP):
 
 
 mcp = _SensMCP("sens-energy")
+mcp._mcp_server.version = __version__  # F1-11 (QA 19.12): serverInfo.version said the SDK's 1.30.0, not sens-mcp's
 
 
 def _tool(fn):
@@ -161,7 +162,7 @@ def _malformed_response_error(exc: Exception) -> dict[str, Any]:
 
 def _with_match_kind(query: str, result: dict[str, Any]) -> dict[str, Any]:
     """M53 (QA Nexa 13.12): say whether the name matched or was a typo-tolerant guess the agent should confirm."""
-    return {**result, "match": "exact" if discovery.is_exact_name(query, result["dso"]) else "approximate"}
+    return {"status": "ok", **result, "match": "exact" if discovery.is_exact_name(query, result["dso"]) else "approximate"}  # F1-12: status on success too
 
 
 def _operator_resolution_error(

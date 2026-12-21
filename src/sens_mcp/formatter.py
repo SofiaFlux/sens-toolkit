@@ -34,7 +34,7 @@ _MARKET_SUPPLY_FIELDS = {
     "series",
     "granularity",
     "currency_conversion",
-    "points",
+    "points",  # QA-032 contract: the market series is the answer for rdn/rce; F3-5 (size) left to Adam's decision (21.12)
 }
 
 
