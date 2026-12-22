@@ -419,14 +419,16 @@ def _tariff_source(payload: dict[str, Any], tariff_id: str) -> dict[str, Any] | 
         return None
     attribution = (payload.get("meta") or {}).get("attribution") or []
     decisions = [a for a in attribution if a.get("dataset") == "ure_tariffs"]
+    decisions = [a for a in decisions if tariff_id in (a.get("tariff_ids") or [])] or decisions  # API since 22.12
     if len({a.get("notice") for a in decisions}) != 1:
-        return None  # ponytail: several decisions in one response can't be tied to one tariff; add per-offer attribution in the API if needed
+        return None  # several decisions and an API that does not say which offer each one covers
     notice = decisions[0].get("notice") or ""
     m = _DECISION.search(notice)
     return {
         "publisher": "Prezes URE",
         "decision_number": m.group("number") if m else None,
         "decision_date": m.group("date") if m else None,
+        "document_url": decisions[0].get("document_url"),
         "retrieved_from": decisions[0].get("source"),
         "retrieved_at": decisions[0].get("retrieved_at"),
         "notice": notice,
@@ -525,8 +527,9 @@ async def get_tariff_components(
     tariff, as approved by URE (the Polish energy regulator), with its decision
     period (effective_from/effective_to).
 
-    The response carries `source`: the URE decision (number, date) that approved
-    the tariff plus the attribution notice to quote. `source` is null only when
+    The response carries `source`: the URE decision (number, date, document_url =
+    its PDF) that approved the tariff plus the attribution notice to quote; each
+    rate has `source_page`, its page in that PDF (null when not certain). `source` is null only when
     it cannot be tied to this one tariff unambiguously.
 
     For a cost estimate use `summary` (totals computed by the SENS API): national

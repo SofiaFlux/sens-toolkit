@@ -117,6 +117,19 @@ async def test_two_decisions_in_one_response_give_no_source_rather_than_a_wrong_
     assert result["source"] is None
 
 
+@respx.mock
+async def test_tariff_ids_tie_the_right_decision_to_the_tariff():
+    """22.12 (R7): the API says which tariffs each attribution covers, and where the PDF is."""
+    two = [
+        {"dataset": "ure_tariffs", "notice": NOTICE.replace("54.8", "99.1"), "document_url": "https://bip.ure.gov.pl/b.pdf", "tariff_ids": ["other_b21_2026"]},
+        {"dataset": "ure_tariffs", "notice": NOTICE, "document_url": "https://bip.ure.gov.pl/a.pdf", "tariff_ids": ["tauron-dystrybucja_b21_2026"]},
+    ]
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices_with(two, _offer("tauron-dystrybucja_b21_2026")))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json=_ROWS))
+    source = (await server.get_tariff_components("tauron-dystrybucja_b21_2026"))["source"]
+    assert source["decision_number"] == "DRE.WRE.4211.54.8.2025.ASa1" and source["document_url"] == "https://bip.ure.gov.pl/a.pdf"
+
+
 _GLOSSARY = {"summary": {"variable_total_pln_per_kwh": "Sum of every per-kWh rate.", "not_included": "Not in summary: the capacity fee "
                          "(see /api/v1/electricity/regulated-fees) and every component with an excluded_reason."},
              "excluded_reason": {"NATIONAL_RATE_USED": {"en": "National rate replaces the tariff's copy."},
