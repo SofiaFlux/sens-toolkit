@@ -465,7 +465,7 @@ async def _tariff_ids_for(
 
 
 async def _prices_for(
-    client: SensClient, tariff_id: str, rows: list, prices: dict[str, Any] | None
+    client: SensClient, tariff_id: str, rows: list, prices: dict[str, Any] | None, date: str | None = None
 ) -> dict[str, Any] | None:
     """The /prices response that serves tariff_id (reused from resolution, or fetched from the id's operator + code)."""
     if prices is not None:
@@ -475,10 +475,11 @@ async def _prices_for(
         return None
     stamp = next((r.get("effective_from") for r in rows if isinstance(r, dict) and r.get("effective_from")), None)
     # Today first (summary = what get_prices serves now); the tariff's own start date only when it is not served today.
-    dates = [None] + ([str(stamp)[:10]] if stamp else [])  # components carry a timestamp; /prices takes YYYY-MM-DD
+    # A date the caller gave is the only one that answers the question.
+    dates = [date] if date else [None] + ([str(stamp)[:10]] if stamp else [])  # components carry a timestamp; /prices takes YYYY-MM-DD
     try:
-        for date in dates:
-            payload = await client.get_prices(dso=m["slug"].replace("-", " "), tariff=m["code"], date=date, page=0, size=100)
+        for day in dates:
+            payload = await client.get_prices(dso=m["slug"].replace("-", " "), tariff=m["code"], date=day, page=0, size=100)
             if any((o.get("distribution") or {}).get("tariff_id") == tariff_id for o in payload.get("offers") or []):
                 return payload
         return None
@@ -536,7 +537,9 @@ async def get_tariff_components(
 
     The response carries `source`: the URE decision (number, date, document_url =
     its PDF) that approved the tariff plus the attribution notice to quote; each
-    rate has `source_page`, its page in that PDF (null when not certain). `source` is null only when
+    rate has `source_page`, its page in that PDF (null when not certain). A rate with
+    `derived_from` is not printed there: it was calculated from that other tariff's
+    rate (times `derived_factor`), and `source_page` is the page of the base rate. `source` is null only when
     it cannot be tied to this one tariff unambiguously.
 
     For a cost estimate use `summary` (totals computed by the SENS API): national
@@ -609,8 +612,8 @@ async def get_tariff_components(
         # components". Mirror the API (parity with the raw call) and add total; the model only validates the rows.
         TariffComponentsResponse.model_validate({"items": rows})
         out = {k: v for k, v in payload.items() if k not in ("items", "content", "data")}
-        extra = {"resolved_tariff_id": tariff_id, "resolved_from": resolved_from} if resolved_from else {}
-        prices = await _prices_for(client, tariff_id, rows, prices_payload)
+        extra = {"resolved_tariff_id": tariff_id, **({"resolved_from": resolved_from} if resolved_from else {})}
+        prices = await _prices_for(client, tariff_id, rows, prices_payload, date)
         source = _tariff_source(prices, tariff_id) if prices else None
         summary = _tariff_summary(prices, tariff_id)
         return {

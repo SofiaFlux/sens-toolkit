@@ -221,3 +221,14 @@ async def test_the_asked_date_reaches_the_component_list():
     assert components.calls.last.request.url.params["date"] == "2025-07-01"
     await server.get_tariff_components(dso="TAURON Dystrybucja", tariff="C11s")
     assert "date" not in components.calls.last.request.url.params
+
+
+@respx.mock
+async def test_a_date_beside_a_bare_tariff_id_reaches_the_summary():
+    """Nexa 22.12: tariff_id + date answered with the tariff's start date (2025-01-01), or with no summary and source at all."""
+    prices = respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_c11s_2025")))
+    respx.get(f"{BASE}/api/v1/tariffs/components").mock(return_value=httpx.Response(200, json={"data": [
+        {"tariff_id": "tauron-dystrybucja_c11s_2025", "name": "x", "value": 1, "effective_from": "2025-01-01T00:00:00"}]}))
+    out = await server.get_tariff_components(tariff_id="tauron-dystrybucja_c11s_2025", date="2025-07-01")
+    assert [c.request.url.params["date"] for c in prices.calls] == ["2025-07-01"]
+    assert out["resolved_tariff_id"] == "tauron-dystrybucja_c11s_2025"
