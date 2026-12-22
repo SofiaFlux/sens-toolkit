@@ -32,7 +32,7 @@ def main() -> None:
     print(f"mode: {data['meta']['mode']}")
     for offer in data.get("offers", []):
         summary = offer.get("summary", {})
-        print(f"  {offer['tariff_code']}: avg {summary.get('total_avg_pln_per_kwh')} PLN/kWh")
+        print(f"  {offer['tariff_code']}: variable {summary.get('variable_total_pln_per_kwh')} PLN/kWh")
 
 
 if __name__ == "__main__":

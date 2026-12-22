@@ -224,6 +224,11 @@ def _clean_live_osds(live_osds: list[str] | None) -> list[str]:
     )
 
 
+def _starts_word(q: str, name: str) -> bool:
+    """QA 22.12 (Nexa): the query begins the name or a word of it. 'erg' in the middle of 'energa' sent ERG S.A. to Energa-Operator."""
+    return re.search(rf"(?<![^\W_]){re.escape(q)}", name) is not None
+
+
 def _live_name_match(q: str, name: str) -> bool:
     """F2-2 (QA 20.12): a query matches a live OSD name from its start (the company, 'polenergia', 'pkp energetyka'), not a town
     inside it: 'gdynia' picked 'Zarząd Morskiego Portu Gdynia' for a Gdynia household (Energa)."""
@@ -295,6 +300,10 @@ def _resolve_live_osd(query: str, live_osds: list[str] | None) -> dict | None:
         return None
 
     q = _normalize(query)
+    key = _name_key(query)
+    whole = {_name_key(name) for name in names if key and f"{_name_key(name)} ".startswith(f"{key} ")}
+    if whole == {key}:  # 'ERG' is ERG S.A., not ERGO ENERGY; 'Grupa Azoty' or 'Green Lights' starts several companies and stays ambiguous
+        return _live_osd_to_dict(next(name for name in names if _name_key(name) == key))
     direct = [name for name in names if _live_name_match(q, name)]
     if len({_name_key(name) for name in direct}) == 1:  # QA 21.12: 'sp. z o.o.' and 'Spółka z o.o.' spellings of one company
         return _live_osd_to_dict(direct[0])
@@ -353,7 +362,7 @@ def resolve_operator(
             # deliberately matches Enea + Energa and becomes ambiguous). The
             # reverse direction is unsafe: `enea` must not prove that `eneax`
             # is the same legal entity.
-            if q == cand_n or q in cand_n:
+            if _starts_word(q, cand_n):
                 if op.osd not in seen_osds:
                     matched_ops.append(op)
                     seen_osds.add(op.osd)
@@ -415,7 +424,7 @@ def is_exact_name(query: str, dso: str) -> bool:
     for op in OPERATORS:
         if op.osd == dso:
             names += [*op.aliases, *op.cities, *([op.default_retailer] if op.default_retailer else [])]
-    return any(q == _normalize(n) or q in _normalize(n) for n in names)
+    return any(_starts_word(q, _normalize(n)) for n in names)
 
 
 def resolve_operator_candidates(

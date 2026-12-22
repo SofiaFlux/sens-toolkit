@@ -55,3 +55,15 @@ def test_suggestions_put_catalog_names_with_the_query_words_first():
 def test_a_town_gets_no_company_suggestion():
     assert discovery.resolve_operator_candidates("Gdynia", live_osds=LIVE) == []
     assert discovery.resolve_operator_candidates("Jelenia Góra", live_osds=LIVE + ["ECO Jelenia Góra Sp. z o.o."]) == []
+
+
+def test_a_company_name_inside_a_big_five_name_is_not_that_operator():
+    """QA 22.12: 'ERG' -> Energa-Operator, match=exact; ERG S.A. is an operator of its own."""
+    live = ["ERG S.A.", "ERGO ENERGY Sp. z o.o.", "Energa-Operator S.A."]
+    assert discovery.resolve_operator("ERG", allow_fuzzy=False) is None
+    assert discovery.resolve_operator("ERG", live_osds=live)["dso"] == "ERG S.A."
+    assert discovery.is_exact_name("ERG", "ERG S.A.") and not discovery.is_exact_name("ERG", "Energa-Operator S.A.")
+    assert discovery.resolve_operator("energa")["dso"] == "Energa-Operator S.A."
+    assert discovery.resolve_operator("ene", live_osds=live) is None  # still ambiguous: Enea + Energa
+    group = ["Green Lights Sp. z o.o.", "Green Lights Holding Sp. z o.o."]
+    assert discovery.resolve_operator("Green Lights", live_osds=group) is None

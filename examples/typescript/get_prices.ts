@@ -12,7 +12,7 @@ if (!API_KEY) {
 }
 
 interface OfferSummary {
-  total_avg_pln_per_kwh?: number;
+  variable_total_pln_per_kwh?: number | null; // the full average (total_avg_pln_per_kwh) needs market=... as well
 }
 
 interface Offer {
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   const data = (await res.json()) as PriceResponse;
   console.log(`mode: ${data.meta.mode}`);
   for (const offer of data.offers ?? []) {
-    console.log(`  ${offer.tariff_code}: avg ${offer.summary?.total_avg_pln_per_kwh} PLN/kWh`);
+    console.log(`  ${offer.tariff_code}: variable ${offer.summary?.variable_total_pln_per_kwh} PLN/kWh`);
   }
 }
 
