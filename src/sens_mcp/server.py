@@ -229,6 +229,10 @@ async def glossary() -> str:
 # ---------------------------------------------------------------------------
 
 
+def _drop_symbols(name: str) -> str:
+    return "".join(ch for ch in name if unicodedata.category(ch) not in ("So", "Cc", "Cf", "Cs", "Co"))
+
+
 @_tool
 async def resolve_operator(query: str, region: str | None = None) -> dict[str, Any]:
     """Resolve a natural-language city or company name to the exact DSO (distribution
@@ -244,7 +248,7 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     # identity matches. Typo-distance matching is intentionally delayed until
     # live catalog identities have had a chance to match.
     # F3-6 (QA 20.12): emoji / control / format characters were dropped silently and the match came back 'approximate' with no word why
-    cleaned = "".join(ch for ch in query if unicodedata.category(ch) not in ("So", "Cc", "Cf", "Cs", "Co"))
+    cleaned = _drop_symbols(query)
     if cleaned != query:
         out = await _resolve(cleaned, region)
         if isinstance(out, dict):
@@ -372,8 +376,8 @@ async def get_prices(
     client = get_client()
     try:
         payload = await client.get_prices(
-            dso=dso,
-            retailer=retailer,
+            dso=_drop_symbols(dso).strip() or dso,  # QA 22.12: 'Stoen ⚡' resolved in resolve_operator but was NOT_FOUND here
+            retailer=_drop_symbols(retailer).strip() or retailer if retailer else retailer,
             tariff=tariff,
             market=market,
             date=date,
@@ -383,7 +387,10 @@ async def get_prices(
             prosumer=prosumer,
         )
     except SensApiError as e:
-        return e.to_dict()
+        out = e.to_dict()
+        if e.error_code == "NOT_FOUND":  # QA 22.12: say which call finds the right name
+            out["example_valid_call"] = f"resolve_operator(query={dso!r})"
+        return out
 
     try:
         parsed = PriceResponse.model_validate(payload)

@@ -199,3 +199,12 @@ async def test_a_404_carries_the_api_reason_not_just_the_path():
         {"code": "operator_not_found", "message": "No operator matches 'Nieistniejacy'."}]}))
     result = await server.get_prices(dso="Nieistniejacy", tariff="G11")
     assert result["error_code"] == "NOT_FOUND" and result["message"] == "No operator matches 'Nieistniejacy'."
+
+
+@respx.mock
+async def test_get_prices_drops_symbols_from_names_and_points_to_resolve_operator():
+    """QA 22.12 (S57, S61)."""
+    route = respx.get(f"{BASE}/api/v1/prices").mock(return_value=httpx.Response(404, json={"message": "operator_not_found"}))
+    out = await server.get_prices(dso="Stoen ⚡", tariff="G11")
+    assert route.calls.last.request.url.params["dso"] == "Stoen"
+    assert out["error_code"] == "NOT_FOUND" and out["example_valid_call"].startswith("resolve_operator(")
