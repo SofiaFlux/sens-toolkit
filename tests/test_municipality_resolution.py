@@ -17,6 +17,7 @@ ROWS = {
     "Inowrocław": [row("Inowrocław", "kujawsko-pomorskie", ENEA, basis="by_elimination")],
     "Węgorzewo": [row("Węgorzewo", "warmińsko-mazurskie", "PGE Dystrybucja S.A.", "ENERGA-OPERATOR S.A.")],
     "Osiek": [row("Osiek", "małopolskie", "TAURON Dystrybucja S.A."), row("Osiek", "pomorskie", "ENERGA-OPERATOR S.A.", possible=[ENEA])],
+    "87-134": [row("Zławieś Wielka", "kujawsko-pomorskie", "ENERGA-OPERATOR S.A."), row("Łubianka", "kujawsko-pomorskie", "ENERGA-OPERATOR S.A.")],
     "Skomlin": [row("Skomlin", "łódzkie")],
 }
 
@@ -33,7 +34,7 @@ def ask(monkeypatch):
         async def get_distributors(self, municipality):
             if self.broken:
                 raise RuntimeError("down")
-            return {"data": ROWS.get(municipality, [])}
+            return {"data": ROWS.get(municipality, []), "meta": {"matched_by": "postal_code" if municipality[:1].isdigit() else "municipality", "note": "n"}}
 
     client = Client()
     monkeypatch.setattr(server, "get_client", lambda: client)
@@ -64,3 +65,9 @@ def test_unknown_place_or_failed_lookup_behaves_as_before(ask):
     ask.client.broken = True
     assert ask("Inowrocław")["error_code"] == "UNRESOLVABLE_OPERATOR"
     assert ask("tauorn")["dso"] == "TAURON Dystrybucja S.A."
+
+
+def test_postal_code_with_one_distributor(ask):
+    out = ask("87-134")
+    assert out["dso"].upper() == "ENERGA-OPERATOR S.A." and out["match"] == "postal_code"
+    assert out["municipality"] == "Zławieś Wielka, Łubianka"

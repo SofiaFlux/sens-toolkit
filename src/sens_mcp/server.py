@@ -195,8 +195,8 @@ def _operator_resolution_error(
         },
         # F2-2 (QA 20.12): towns used to be typo-matched to a capital (Lubin -> Lublin -> PGE); a wrong OSD is worse than no answer
         "remediation": (
-            "A place resolves only by the name of its municipality (gmina), so for a village or a district use its gmina. Do not guess from "
-            "the voivodeship, one voivodeship can have two OSDs. Otherwise ask the user for the distributor (OSD) named on the electricity bill and resolve that "
+            "A place resolves by its municipality (gmina), town, village or postal code; try the postal code. Do not guess from the voivodeship, "
+            "one voivodeship can have two OSDs. Otherwise ask the user for the distributor (OSD) named on the electricity bill and resolve that "
             "name. A company name: check the spelling; the API knows about 170 OSDs and retailers, and get_prices(dso=...) also "
             "resolves the smaller ones."
         ),
@@ -240,7 +240,7 @@ async def resolve_operator(query: str, region: str | None = None) -> dict[str, A
     strings the SENS API expects.
 
     Example: query="Kraków", query="Inowrocław" or query="enea". Handles typos via fuzzy matching.
-    Any Polish municipality (gmina) works; a village does not, use its gmina. A divided one
+    Any Polish municipality, town, village or postal code ("88-100") works. A divided or repeated one
     returns AMBIGUOUS_LOCATION with the possible distributors: ask the user, never pick one.
     When `region` is supplied it is a constraint/disambiguator, not a passive hint.
     Curated high-confidence operator aliases resolve offline; lower-confidence
@@ -302,11 +302,12 @@ async def _resolve(query: str, region: str | None) -> dict[str, Any]:
 
 
 async def _resolve_municipality(client: SensClient, query: str, region: str | None, live_osds: list[str]) -> dict[str, Any] | None:
-    """The distributor of a municipality (gmina); None when the name is not one or the lookup failed (the caller goes on as before)."""
+    """The distributor of a municipality (gmina), town, village or postal code; None when there is no such place or the lookup failed (the caller goes on as before)."""
     if len(query.strip()) > 60:
         return None
     try:
-        rows = (await client.get_distributors(query.strip())).get("data") or []
+        answer = await client.get_distributors(query.strip())
+        rows = answer.get("data") or []
     except Exception:  # an extra lookup: a backend or network error must not hide the ordinary answer
         return None
     if region and region.strip():
@@ -320,20 +321,21 @@ async def _resolve_municipality(client: SensClient, query: str, region: str | No
         name = names.pop()
         out = discovery.resolve_operator(name, live_osds=live_osds, allow_fuzzy=False) or {"dso": name, "default_retailer": None}
         bases = {d["basis"] for r in rows for d in r["distributors"]}
-        out = {"status": "ok", **out, "match": "municipality", "municipality": rows[0]["municipality"],
+        out = {"status": "ok", **out, "match": answer["meta"].get("matched_by") or "municipality",
+               "municipality": ", ".join(sorted({r["municipality"] for r in rows})[:5]),
                "basis": "by_elimination" if "by_elimination" in bases else sorted(bases)[0],
-               "note": "The large distributor of this municipality; the electricity bill decides."}
+               "note": answer["meta"].get("note") or "The large distributor of this municipality; the electricity bill decides."}
         if possible:
             out["possible_additional"] = possible
         return out
     return {
         "status": "error",
         "error_code": "AMBIGUOUS_LOCATION",
-        "message": f"'{query}' has more than one possible distributor (OSD): the municipality is divided, or several share the name.",
+        "message": f"'{query}' has more than one possible distributor (OSD): the municipality is divided, or several match ({len(rows)}).",
         "suggestions": {"municipalities": [
             {"municipality": r["municipality"], "kind": r["kind"], "county": r["county"], "voivodeship": r["voivodeship"],
-             "dsos": sorted({d["name"] for d in r["distributors"]} | set(r["possible_additional"]))} for r in rows]},
-        "remediation": "Ask the user which distributor (OSD) is named on the electricity bill, or pass region=<voivodeship or county> if the names differ.",
+             "dsos": sorted({d["name"] for d in r["distributors"]} | set(r["possible_additional"]))} for r in rows[:20]]},
+        "remediation": "Ask the user which distributor (OSD) is named on the electricity bill, ask for the postal code and resolve that, or pass region=<voivodeship or county>.",
     }
 
 
