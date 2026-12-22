@@ -90,7 +90,8 @@ def _variants_summary(variants: Any) -> list[dict[str, Any]] | None:
             continue
         totals = {k: val for k, val in (v.get("summary") or {}).items()
                   if k in ("variable_total_pln_per_kwh", "fixed_total_pln_per_month", "power_total_pln_per_kw_month") and val is not None}
-        out.append({"select": v.get("select"), **totals})
+        condition = {"condition": v["condition"]} if v.get("condition") else {}  # FOOTNOTE variants: the printed condition
+        out.append({"select": v.get("select"), **condition, **totals})
     return out or None
 
 
