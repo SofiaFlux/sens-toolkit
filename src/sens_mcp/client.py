@@ -437,9 +437,9 @@ class SensClient:
         params = {"indicator": indicator, "tariff_group": tariff_group, "date": date, "from": date_from, "to": date_to}
         return await self._request("GET", "/api/v1/electricity/regulatory-indicators", params={k: v for k, v in params.items() if v})
 
-    async def get_tariff_components(self, tariff_id: str, since: str | None = None) -> dict[str, Any]:
+    async def get_tariff_components(self, tariff_id: str, since: str | None = None, date: str | None = None) -> dict[str, Any]:
         return await self._request(
             "GET",
             "/api/v1/tariffs/components",
-            params={"tariff_id": tariff_id, "since": since},
+            params={"tariff_id": tariff_id, "since": since, **({"date": date} if date else {})},
         )

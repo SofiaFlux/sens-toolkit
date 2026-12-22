@@ -208,3 +208,16 @@ async def test_get_prices_drops_symbols_from_names_and_points_to_resolve_operato
     out = await server.get_prices(dso="Stoen ⚡", tariff="G11")
     assert route.calls.last.request.url.params["dso"] == "Stoen"
     assert out["error_code"] == "NOT_FOUND" and out["example_valid_call"].startswith("resolve_operator(")
+
+
+@respx.mock
+async def test_the_asked_date_reaches_the_component_list():
+    """22.12: Tauron C11s for 2025-07-01 listed the subscription fee as ended (2026-10-01) beside a correct 2025 summary."""
+    respx.get(f"{BASE}/api/v1/prices").mock(return_value=_prices(_offer("tauron-dystrybucja_c11s_2025")))
+    components = respx.get(f"{BASE}/api/v1/tariffs/components").mock(
+        return_value=httpx.Response(200, json={"data": [{"tariff_id": "tauron-dystrybucja_c11s_2025", "name": "x", "value": 1}]})
+    )
+    await server.get_tariff_components(dso="TAURON Dystrybucja", tariff="C11s", date="2025-07-01")
+    assert components.calls.last.request.url.params["date"] == "2025-07-01"
+    await server.get_tariff_components(dso="TAURON Dystrybucja", tariff="C11s")
+    assert "date" not in components.calls.last.request.url.params

@@ -589,7 +589,7 @@ async def get_tariff_components(
             tariff_id = candidates[0]["tariff_id"]
             resolved_from = {"dso": dso, "tariff": tariff, "date": date}
 
-        payload = await client.get_tariff_components(tariff_id, since=since)
+        payload = await client.get_tariff_components(tariff_id, since=since, **({"date": date} if date else {}))
         rows = payload.get("data") or payload.get("items") or payload.get("content") or []
         if isinstance(rows, list) and not rows:
             if not await client.tariff_exists(tariff_id):
