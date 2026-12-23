@@ -7,7 +7,7 @@ name = "sens-mcp"
 version = "0.3.19"
 description = "MCP server and developer starter kit for the SENS Polish Energy Data API"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "SENS" }]
 keywords = ["mcp", "model-context-protocol", "energy", "sens", "poland"]
@@ -17,7 +17,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "mcp>=1.30.0,<2.0.0",
+    "mcp>=2.4.0,<3.0.0",
     "httpx>=0.27",
     "pydantic>=2.6",
 ]

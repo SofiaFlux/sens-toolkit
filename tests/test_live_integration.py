@@ -63,7 +63,7 @@ async def open_session(api_key: str = SENS_API_KEY):
 async def _call(session: ClientSession, tool: str, expect_error: bool = False, **kwargs):
     result = await session.call_tool(tool, arguments=kwargs)
     # Structured errors carry isError=true since M24 (W3-001); success must not.
-    assert result.isError == expect_error, f"{tool}({kwargs}) isError={result.isError}, expected {expect_error}: {result}"
+    assert result.is_error == expect_error, f"{tool}({kwargs}) isError={result.is_error}, expected {expect_error}: {result}"
     # FastMCP tools return a single text content block containing JSON.
     return json.loads(result.content[0].text)
 
@@ -91,7 +91,7 @@ class TestProtocolSurface:
         async with open_session() as session:
             result = await session.read_resource("sens://market/cheat-sheet")
             content = result.contents[0]
-            assert content.mimeType == "text/markdown"
+            assert content.mime_type == "text/markdown"
             # Under the spec's ~350-token budget by a wide margin — regression guard
             # against the cheat sheet accidentally growing into a context hog.
             assert len(content.text) < 4000

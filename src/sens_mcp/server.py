@@ -1,4 +1,4 @@
-"""FastMCP server definition: Tools and Resources for the SENS Energy Data API.
+"""MCP server definition: Tools and Resources for the SENS Energy Data API.
 
 Implements the actionable self-correction error protocol from design spec
 §4: tool errors are returned as structured JSON (`status`, `error_code`,
@@ -13,8 +13,8 @@ import re
 import unicodedata
 from typing import Annotated, Any, Literal
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from pydantic import Field, ValidationError
 
@@ -24,8 +24,8 @@ from .formatter import format_price_response
 from .models import PriceResponse, TariffComponentsResponse
 
 def _error_result(error: dict[str, Any]) -> CallToolResult:
-    return CallToolResult(isError=True, content=[TextContent(type="text", text=json.dumps(error, ensure_ascii=False))],
-                          structuredContent=error)
+    return CallToolResult(is_error=True, content=[TextContent(type="text", text=json.dumps(error, ensure_ascii=False))],
+                          structured_content=error)
 
 
 def _invalid_argument(tool: str, exc: ValidationError) -> dict[str, Any]:
@@ -71,8 +71,8 @@ def _strict_argument_errors(params: dict[str, Any], arguments: dict[str, Any]) -
     return errors
 
 
-class _SensMCP(FastMCP):
-    async def call_tool(self, name: str, arguments: dict[str, Any]):
+class _SensMCP(MCPServer):
+    async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         tool = self._tool_manager.get_tool(name)
         errors = _strict_argument_errors(tool.parameters, arguments) if tool is not None else []
         if errors:
@@ -83,7 +83,7 @@ class _SensMCP(FastMCP):
                 "remediation": "Fix the listed fields (types and names as in the tool schema) and call the tool again.",
             })
         try:
-            return await super().call_tool(name, arguments)
+            return await super().call_tool(name, arguments, context)
         except ToolError as e:
             if isinstance(e.__cause__, ValidationError):
                 return _error_result(_invalid_argument(name, e.__cause__))
@@ -95,8 +95,7 @@ class _SensMCP(FastMCP):
             raise
 
 
-mcp = _SensMCP("sens-energy")
-mcp._mcp_server.version = __version__  # F1-11 (QA 19.12): serverInfo.version said the SDK's 1.30.0, not sens-mcp's
+mcp = _SensMCP("sens-energy", version=__version__)  # F1-11 (QA 19.12): serverInfo.version said the SDK's 1.30.0, not sens-mcp's
 
 
 def _tool(fn):

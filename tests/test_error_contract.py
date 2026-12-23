@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 import respx
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client
 
 from sens_mcp import server
 
@@ -21,9 +21,9 @@ def _fresh_client(monkeypatch):
 
 
 async def _call(name, args):
-    async with create_connected_server_and_client_session(server.mcp._mcp_server) as session:
+    async with Client(server.mcp) as session:
         res = await session.call_tool(name, args)
-    return res.isError, json.loads(res.content[0].text)
+    return res.is_error, json.loads(res.content[0].text)
 
 
 @pytest.mark.parametrize("name,args,field", [

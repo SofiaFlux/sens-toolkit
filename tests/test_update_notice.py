@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 import respx
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client
 
 from sens_mcp import server
 from sens_mcp.client import PYPI_JSON_URL, SensClient
@@ -21,7 +21,7 @@ def _fresh(monkeypatch):
 
 
 async def _resolve(query):
-    async with create_connected_server_and_client_session(server.mcp._mcp_server) as session:
+    async with Client(server.mcp) as session:
         res = await session.call_tool("resolve_operator", {"query": query})
     return json.loads(res.content[0].text)
 

@@ -189,7 +189,7 @@ async def test_unparseable_id_gives_null_summary():
 async def test_an_error_result_reaches_the_client_with_is_error_true():
     """QA W3-001: a structured error must not look like a successful call to the MCP client."""
     result = await server.mcp.call_tool("resolve_operator", {"query": "zzzz-no-such-operator-qq"})
-    assert result.isError is True and '"status": "error"' in result.content[0].text
+    assert result.is_error is True and '"status": "error"' in result.content[0].text
 
 
 @respx.mock

@@ -8,7 +8,7 @@ from sens_mcp.server import mcp
 
 async def call(name, args):
     r = await mcp.call_tool(name, args)
-    return getattr(r, "isError", False), r
+    return getattr(r, "is_error", False), r
 
 
 @pytest.mark.asyncio
@@ -29,4 +29,4 @@ async def test_rejected(args, field):
 async def test_valid_resolve_passes_and_schema_is_closed():
     is_error, _ = await call("resolve_operator", {"query": "Kraków", "region": None})
     assert not is_error
-    assert all(t.inputSchema.get("additionalProperties") is False for t in await mcp.list_tools())
+    assert all(t.input_schema.get("additionalProperties") is False for t in await mcp.list_tools())
