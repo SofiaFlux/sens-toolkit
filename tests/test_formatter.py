@@ -117,3 +117,10 @@ def test_summary_keeps_status_and_expected_end():
              "summary": {}}
     out = format_price_response({"offers": [offer]})["offers"][0]
     assert out["status"] == "PAST_EXPECTED_END" and out["expected_end"] == "2026-12-31"
+
+
+def test_summary_keeps_statutory_reliefs():
+    relief = {"code": "MAX_PRICE_HOUSEHOLD_500", "kind": "MAIN", "variable_total_with_relief_pln_per_kwh": {"Całodobowy": 0.8905}}
+    out = format_price_response({"offers": [{"tariff_code": "G11", "reliefs": [relief]}, {"tariff_code": "G12", "reliefs": None}]})
+    assert out["offers"][0]["reliefs"] == [relief]
+    assert "reliefs" not in out["offers"][1]

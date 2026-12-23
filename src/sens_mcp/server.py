@@ -419,6 +419,11 @@ async def get_prices(
     with alternatives (e.g. 1- vs 3-phase, night baseline) carries `variants`:
     each `select` names the variant and gives its totals; pick the one that
     fits the customer, `summary` alone then may lack that fee.
+
+    For 2024-2025 an offer can carry `reliefs`: statutory price caps and 2022
+    rates, never included in `summary`. `kind` MAIN applies to a typical
+    household and gives its own total; INFORMATIONAL depends on conditions only
+    the customer knows (consumption limit, declaration): state the condition.
     """
     client = get_client()
     try:

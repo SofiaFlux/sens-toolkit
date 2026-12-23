@@ -141,6 +141,8 @@ def format_price_response(payload: dict[str, Any], detail_level: str = "summary"
             "zones": offer.get("zones"),
             # 18.12 (ENERGY TREND): the zone hours are the answer to "when is which rate" -- summary must not drop them.
             "zone_schedule": dist.get("zone_schedule"),
+            # 23.12: statutory reliefs (2024-2025) lower the bill but are never in the totals -- the model must see them to say so.
+            "reliefs": offer.get("reliefs") or None,
             "summary": _strip_audit_fields(summary),
             # F2-6/Q11 (Adam 21.12): which variant applies (PHASES=P3, NIGHT_BASELINE=...) and its totals, without going to detailed
             "variants": _variants_summary(offer.get("variants")),
