@@ -343,6 +343,7 @@ class SensClient:
         page: int = 0,
         size: int = 100,
         prosumer: bool | None = None,
+        referred_group: str | None = None,
     ) -> dict[str, Any]:
         await self.ensure_metadata()
         return await self._request(
@@ -358,6 +359,7 @@ class SensClient:
                 "region": region,
                 "since": since,
                 "prosumer": None if prosumer is None else str(prosumer).lower(),
+                "referred_group": referred_group,
                 "page": page,
                 "size": size,
             },

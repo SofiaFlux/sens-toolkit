@@ -406,6 +406,7 @@ async def get_prices(
     since: str | None = None,
     prosumer: bool | None = None,
     detail_level: Literal["summary", "detailed"] = "summary",
+    referred_group: str | None = None,
 ) -> dict[str, Any]:
     """Fetch composite electricity prices and rate breakdown for a given DSO +
     tariff, optionally scoped to a retailer, date, market, region, and annual
@@ -419,6 +420,9 @@ async def get_prices(
     `customer_variant` PROSUMER or NON_PROSUMER (null = same for everyone). Pass
     `prosumer=true|false` to keep only that customer's offers; it changes nothing
     when no offer has a customer_variant (e.g. a distribution tariff alone).
+
+    Group R (unmetered supply, e.g. lamps) can be billed at the rates of another
+    group: pass that group as `referred_group` (e.g. tariff="R", referred_group="C11").
 
     `detail_level="summary"` (default) strips verbose audit fields for token
     economy; use `detail_level="detailed"` for the full raw payload. An offer
@@ -443,6 +447,7 @@ async def get_prices(
             region=region,
             since=since,
             prosumer=prosumer,
+            referred_group=referred_group,
         )
     except SensApiError as e:
         out = e.to_dict()
