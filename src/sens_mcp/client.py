@@ -65,6 +65,11 @@ class SensApiError(Exception):
         return d
 
 
+# the decision names the seller, but the network belongs to its operator company, which is what /prices knows (QA Nexa 24.12)
+# ponytail: one case; drop it when /tariffs returns the operator itself
+_DSO_SPUN_OFF = {"PGE Energetyka Kolejowa S.A.": "PGE Energetyka Kolejowa Operator Spółka z ograniczoną odpowiedzialnością"}
+
+
 class SensClient:
     """Thin async wrapper around httpx with background metadata caching."""
 
@@ -153,6 +158,9 @@ class SensClient:
                 total = data.get("total")
                 if len(rows) < 1000 or not isinstance(total, int) or len(items) >= total:
                     break
+            for row in items:
+                if isinstance(row, dict) and row.get("operator_type") == "OSD" and isinstance(row.get("operator_name"), str):
+                    row["operator_name"] = _DSO_SPUN_OFF.get(" ".join(row["operator_name"].split()), row["operator_name"])
             codes = sorted({row.get("tariff_code") for row in items if isinstance(row, dict) and row.get("tariff_code")})
             osd_names = sorted(
                 {
