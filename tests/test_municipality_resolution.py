@@ -13,11 +13,15 @@ def row(name, voivodeship, *dsos, county="x", basis="listed_in_tariff", possible
             "distributors": [{"name": d, "area": None, "basis": basis} for d in dsos], "possible_additional": list(possible)}
 
 
+VILLAGES = row("Wielka Nieszawka", "kujawsko-pomorskie", "ENERGA-OPERATOR S.A.")
+VILLAGES["distributors"].append({"name": ENEA, "area": None, "basis": "listed_in_grid_code", "localities": ["Cierpice"]})
+
 ROWS = {
     "Inowrocław": [row("Inowrocław", "kujawsko-pomorskie", ENEA, basis="by_elimination")],
     "Węgorzewo": [row("Węgorzewo", "warmińsko-mazurskie", "PGE Dystrybucja S.A.", "ENERGA-OPERATOR S.A.")],
     "Osiek": [row("Osiek", "małopolskie", "TAURON Dystrybucja S.A."), row("Osiek", "pomorskie", "ENERGA-OPERATOR S.A.", possible=[ENEA])],
     "87-134": [row("Zławieś Wielka", "kujawsko-pomorskie", "ENERGA-OPERATOR S.A."), row("Łubianka", "kujawsko-pomorskie", "ENERGA-OPERATOR S.A.")],
+    "Wielka Nieszawka": [VILLAGES], "Cierpice": [VILLAGES], "87-165": [VILLAGES],
     "Skomlin": [row("Skomlin", "łódzkie")],
 }
 
@@ -71,3 +75,9 @@ def test_postal_code_with_one_distributor(ask):
     out = ask("87-134")
     assert out["dso"].upper() == "ENERGA-OPERATOR S.A." and out["match"] == "postal_code"
     assert out["municipality"] == "Zławieś Wielka, Łubianka"
+
+
+def test_distributor_of_single_villages(ask):
+    out = ask("Wielka Nieszawka")
+    assert (out["dso"].upper(), out["possible_additional"]) == ("ENERGA-OPERATOR S.A.", [ENEA])
+    assert ask("Cierpice")["error_code"] == ask("87-165")["error_code"] == "AMBIGUOUS_LOCATION"

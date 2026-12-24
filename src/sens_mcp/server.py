@@ -314,6 +314,13 @@ async def _resolve_municipality(client: SensClient, query: str, region: str | No
         rows = [r for r in rows if wanted in (discovery._normalize(r["voivodeship"]), discovery._normalize(r["county"]))]
     if not rows or not any(r["distributors"] for r in rows):
         return None
+    # a distributor that serves only a few named villages does not make the whole municipality ambiguous, unless the question may be about one of them
+    by_code = answer["meta"].get("matched_by") == "postal_code"
+    asked = discovery._normalize(query)
+    limited = {(r["teryt"], d["name"]) for r in rows for d in r["distributors"]
+               if d.get("localities") and not by_code and asked not in discovery._normalize(" ".join(d["localities"]))}
+    rows = [{**r, "distributors": [d for d in r["distributors"] if (r["teryt"], d["name"]) not in limited],
+             "possible_additional": [*r["possible_additional"], *(n for t, n in limited if t == r["teryt"])]} for r in rows]
     names = {d["name"] for r in rows for d in r["distributors"]}
     possible = sorted({p for r in rows for p in r["possible_additional"]} - names)
     if len(names) == 1 and all(r["distributors"] for r in rows):
@@ -322,7 +329,7 @@ async def _resolve_municipality(client: SensClient, query: str, region: str | No
         bases = {d["basis"] for r in rows for d in r["distributors"]}
         out = {"status": "ok", **out, "match": answer["meta"].get("matched_by") or "municipality",
                "municipality": ", ".join(sorted({r["municipality"] for r in rows})[:5]),
-               "basis": "by_elimination" if "by_elimination" in bases else sorted(bases)[0],
+               "basis": sorted(bases)[0],  # by_elimination (API before 24.12) sorts first
                "note": answer["meta"].get("note") or "The large distributor of this municipality; the electricity bill decides."}
         if possible:
             out["possible_additional"] = possible
